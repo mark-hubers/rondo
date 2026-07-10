@@ -1308,6 +1308,54 @@ class TestAnthropicThinkingModels:
         assert "claude-opus-4-8" in AnthropicAPIAdapter(api_key="test").models()
 
 
+class TestFableModel:
+    """REQ-109 req 012/200: Claude Fable 5 wiring across the three dispatch paths.
+
+    Fable (claude-fable-5) is a thinking-default model with a STRICTER contract
+    than Opus 4.8 — it rejects temperature/top_p/top_k AND rejects an explicit
+    thinking:{type:disabled} / budget_tokens. The existing thinking-model branch
+    (omit temperature, send thinking:{type:adaptive} + output_config.effort) is
+    exactly Fable's accepted contract, so the API-path fix is a pattern add.
+    """
+
+    def test_fable_shorthand_maps_to_api_id(self) -> None:
+        """In-session/subprocess: `fable` shorthand → claude-fable-5 API id."""
+        from rondo.providers import claude_shorthand_to_anthropic_api_id
+
+        assert claude_shorthand_to_anthropic_api_id("fable") == "claude-fable-5"
+
+    def test_fable_is_claude_model(self) -> None:
+        """Routing: `fable` is a known Claude model (inline/agent/subprocess)."""
+        from rondo.providers import is_claude_model
+
+        assert is_claude_model("fable") is True
+
+    def test_fable_is_thinking_model(self) -> None:
+        """API path: claude-fable-5 must classify as thinking-default (else 400)."""
+        from rondo.adapters.anthropic_api import AnthropicAPIAdapter
+
+        assert AnthropicAPIAdapter(api_key="test").is_thinking_model("claude-fable-5") is True
+
+    def test_fable_payload_omits_temperature_uses_adaptive(self) -> None:
+        """API path: Fable gets the adaptive/no-temperature payload it requires."""
+        payload = TestAnthropicThinkingModels()._capture_payload("claude-fable-5")
+        assert "temperature" not in payload
+        assert payload.get("thinking") == {"type": "adaptive"}
+        assert "effort" in payload.get("output_config", {})
+
+    def test_models_includes_fable(self) -> None:
+        """REQ-109 req 207: models() advertises Fable so health/benchmark see it."""
+        from rondo.adapters.anthropic_api import AnthropicAPIAdapter
+
+        assert "claude-fable-5" in AnthropicAPIAdapter(api_key="test").models()
+
+    def test_fable_pricing_is_flagship_rate(self) -> None:
+        """Honesty: real $10/1M in, $50/1M out — never the silent $1/$3 default."""
+        from rondo.adapters.chat_completions import compute_cost_usd
+
+        assert compute_cost_usd("claude-fable-5", 1_000_000, 1_000_000) == 60.0
+
+
 class TestStreamingDispatch:
     """REQ-109 req 214 (RONDO-310): SSE streaming for thinking models.
 

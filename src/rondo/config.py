@@ -240,7 +240,7 @@ def _validate_enums(config: RondoConfig, errors: list[str]) -> None:
     if config.on_overage not in ("continue", "pause", "stop"):
         errors.append(f"on_overage must be continue/pause/stop, got '{config.on_overage}'")
 
-    valid_models = ("opus", "sonnet", "haiku", "opus[1m]", "sonnet[1m]")
+    valid_models = ("opus", "sonnet", "haiku", "fable", "opus[1m]", "sonnet[1m]")
     # -- RONDO-328: provider-prefixed models (gemini:…, local:…) are a
     # -- legitimate first-class path (REQ-109 routing) — the old check
     # -- scared strangers with a warning on a perfectly valid --model.

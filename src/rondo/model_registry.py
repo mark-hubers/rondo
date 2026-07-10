@@ -185,7 +185,7 @@ def format_drift_table(entries: list[dict[str, Any]]) -> str:
 # -- "geMINI" model as low. Low/high markers are provider-spanning;
 # -- anything unmarked is mid.
 _LOW_MARKERS = ("nano", "lite", "mini", "haiku", "small", "tiny")
-_HIGH_MARKERS = ("opus", "pro", "large", "ultra", "flagship")
+_HIGH_MARKERS = ("opus", "fable", "pro", "large", "ultra", "flagship")
 
 # -- non-chat exclusion (live run 2026-06-06: openai auto_high derived to
 # -- text-embedding-3-large, grok to an imagine-video model — catalogs mix

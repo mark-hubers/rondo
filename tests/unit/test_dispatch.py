@@ -1008,6 +1008,16 @@ class TestModelValidation:
         assert "opus[1m]" in VALID_MODELS
         assert "sonnet[1m]" in VALID_MODELS
 
+    def test_fable_in_valid_models(self):
+        """REQ-109: `fable` shorthand is a valid subprocess/inline model."""
+        assert "fable" in VALID_MODELS
+
+    def test_resolve_model_accepts_fable(self):
+        """resolve_model must not reject the `fable` shorthand as invalid."""
+        task = Task(name="t", instruction="do", done_when="done", model="fable")
+        config = RondoConfig()
+        assert resolve_model(None, task, config) == "fable"
+
     def test_invalid_model_raises(self):
         """Invalid model raises ValueError with clear message."""
         task = Task(name="t", instruction="do", done_when="done", model="gpt-4")

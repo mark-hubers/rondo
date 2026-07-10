@@ -53,7 +53,7 @@ logger = logging.getLogger(__name__)
 # -- ──────────────────────────────────────────────────────────────
 
 # -- Known model prefixes for routing
-_CLAUDE_MODELS = {"sonnet", "opus", "haiku", "sonnet[1m]", "opus[1m]"}
+_CLAUDE_MODELS = {"sonnet", "opus", "haiku", "fable", "sonnet[1m]", "opus[1m]"}
 _OLLAMA_PREFIXES = {"llama", "qwen", "mistral", "phi", "gemma", "codellama", "deepseek"}
 
 
@@ -76,6 +76,7 @@ def claude_shorthand_to_anthropic_api_id(shorthand: str) -> str:
         "sonnet": "claude-sonnet-4-6",
         "haiku": "claude-haiku-4-5",
         "opus": "claude-opus-4-6",
+        "fable": "claude-fable-5",
         "sonnet[1m]": "claude-sonnet-4-6",
         "opus[1m]": "claude-opus-4-6",
     }

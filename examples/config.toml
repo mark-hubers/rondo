@@ -70,6 +70,9 @@ default_model = "claude-sonnet-4-6"
 best_model = "claude-opus-4-8"
 trust = "trusted"
 ## Key: ANTHROPIC_API_KEY env var, or macOS Keychain ace.ai-key.anthropic
+## Flagship (opt-in): claude-fable-5 — most capable, ~2x Opus 4.8 cost
+## ($10/$50 per 1M). Reach it explicitly via `anthropic:claude-fable-5` or
+## the `fable` shorthand (claude CLI / subprocess); not a default tier.
 
 ## To disable a provider, set enabled = false:
 ## [providers.openai]

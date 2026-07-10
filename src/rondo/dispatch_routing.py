@@ -185,7 +185,7 @@ def _normalize_subprocess_model(model: str) -> str:
 
         cfg_model = str(get_rondo_config().get("default_model", "")).strip()
         return cfg_model or "sonnet"
-    if requested_model in {"sonnet", "opus", "haiku", "sonnet[1m]", "opus[1m]"}:
+    if requested_model in {"sonnet", "opus", "haiku", "fable", "sonnet[1m]", "opus[1m]"}:
         return requested_model
     return "sonnet"
 
@@ -201,7 +201,7 @@ def _build_agent_plan_or_error(prompt: str, done_when: str, project: str, model:
             build_error_envelope(
                 error_code="ERR_INVALID_EXECUTION_MODEL",
                 error_message=(
-                    f"execution='agent' requires a Claude model (sonnet|opus|haiku), got '{requested_model}'"
+                    f"execution='agent' requires a Claude model (sonnet|opus|haiku|fable), got '{requested_model}'"
                 ),
             )
         ),

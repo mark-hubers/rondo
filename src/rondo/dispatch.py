@@ -184,7 +184,7 @@ def prepare_env(config: RondoConfig) -> dict[str, str]:
 #  Model Resolution — Rondo-REQ-100 reqs 20-23
 # ──────────────────────────────────────────────────────────────────
 
-VALID_MODELS: set[str] = {"opus", "sonnet", "haiku", "opus[1m]", "sonnet[1m]"}
+VALID_MODELS: set[str] = {"opus", "sonnet", "haiku", "fable", "opus[1m]", "sonnet[1m]"}
 
 
 def resolve_model(

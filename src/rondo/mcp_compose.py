@@ -715,7 +715,7 @@ def _normalize_provider_model(provider_model: str, tier: str = "default") -> str
         return raw
 
     # -- Claude shorthand remains as shorthand (subprocess path).
-    if raw in {"sonnet", "opus", "haiku", "sonnet[1m]", "opus[1m]"}:
+    if raw in {"sonnet", "opus", "haiku", "fable", "sonnet[1m]", "opus[1m]"}:
         return raw
 
     lower = raw.lower()

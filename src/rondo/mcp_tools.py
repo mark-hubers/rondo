@@ -314,7 +314,7 @@ def rondo_models() -> str:
         },
         {
             "name": "anthropic",
-            "models": ["claude-sonnet-4-6", "claude-opus-4-6", "claude-haiku-4-5-20251001"],
+            "models": ["claude-fable-5", "claude-sonnet-4-6", "claude-opus-4-6", "claude-haiku-4-5-20251001"],
             "tiers": {"high": "claude-opus-4-6", "default": "claude-sonnet-4-6", "low": "claude-haiku-4-5-20251001"},
             "routing": "anthropic:<model|tier>",
             "cost": "ANTHROPIC_API_KEY",

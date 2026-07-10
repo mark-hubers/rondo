@@ -58,6 +58,7 @@ _COST_TABLE: dict[str, tuple[float, float]] = {
     "gemini-2.5-flash": (0.15, 0.60),
     "gemini-2.5-flash-lite": (0.01, 0.04),
     # -- Anthropic (RONDO-214 C-1: was hardcoded 0.0 in anthropic_api.py)
+    "claude-fable-5": (10.00, 50.00),  # -- flagship: 2x Opus 4.8 rate
     "claude-opus-4-6": (15.00, 75.00),
     "claude-sonnet-4-6": (3.00, 15.00),
     "claude-haiku-4-5": (0.80, 4.00),

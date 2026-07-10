@@ -4,7 +4,7 @@
 
 # -- Dispatch settings
 # auth = "max"                    # "max" (subscription) or "api" (pay-per-token)
-# default_model = "sonnet"        # opus, sonnet, haiku, opus[1m], sonnet[1m]
+# default_model = "sonnet"        # opus, sonnet, haiku, fable, opus[1m], sonnet[1m]
 # effort = "high"                 # low, medium, high, max
 # output_format = "stream-json"   # text, json, stream-json (stream-json recommended)
 # claude_binary = "claude"        # path to claude binary (usually just "claude")

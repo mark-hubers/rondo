@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 
 # -- REQ-109 req 200 (RONDO-296): models that use adaptive thinking (4.8-era contract).
 # -- Config-overridable via constructor; these are the built-in defaults.
-DEFAULT_THINKING_MODEL_PATTERNS: tuple[str, ...] = ("claude-opus-4-8", "claude-*-4-8")
+DEFAULT_THINKING_MODEL_PATTERNS: tuple[str, ...] = ("claude-opus-4-8", "claude-*-4-8", "claude-fable-*")
 
 # -- REQ-109 req 214 (RONDO-310): with streaming, the watchdog is per-EVENT
 # -- silence, not total duration — a model may think 30 minutes safely as
@@ -385,7 +385,7 @@ class AnthropicAPIAdapter(ProviderAdapter):
         A list that omits the routed best_model (4-8) misleads health/benchmark
         tooling into thinking the active model is unavailable.
         """
-        return ["claude-opus-4-8", "claude-sonnet-4-6", "claude-opus-4-6", "claude-haiku-4-5"]
+        return ["claude-fable-5", "claude-opus-4-8", "claude-sonnet-4-6", "claude-opus-4-6", "claude-haiku-4-5"]
 
 
 # -- sig: mgh-6201.cd.bd955f.94f4.f49e55

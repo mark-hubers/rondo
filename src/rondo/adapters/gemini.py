@@ -109,10 +109,20 @@ class GeminiAdapter(ProviderAdapter):
 
         def _extract_text(result: dict) -> str:
             # -- Gemini's unique nesting; absent path = empty (req 070 gate)
+            # -- ALL text parts, not parts[0]. Thinking models (2.5 flash/pro) split a
+            # -- long answer across several parts and may lead with a `thought` part.
+            # -- Measured 2026-09-18: a 40-item JSON array came back cut at ~1 KB on
+            # -- flash-latest, complete on flash-lite (one part). parts[0] was the cut.
             try:
-                return result["candidates"][0]["content"]["parts"][0]["text"]
-            except (KeyError, IndexError):
+                parts = result["candidates"][0]["content"]["parts"]
+            except (KeyError, IndexError, TypeError):
                 return ""
+            texts = [
+                str(p.get("text", ""))
+                for p in parts
+                if isinstance(p, dict) and not p.get("thought")
+            ]
+            return "".join(texts)
 
         def _extract_tokens(result: dict) -> tuple[int, int]:
             usage = result.get("usageMetadata", {})

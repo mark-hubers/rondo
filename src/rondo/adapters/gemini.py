@@ -117,11 +117,7 @@ class GeminiAdapter(ProviderAdapter):
                 parts = result["candidates"][0]["content"]["parts"]
             except (KeyError, IndexError, TypeError):
                 return ""
-            texts = [
-                str(p.get("text", ""))
-                for p in parts
-                if isinstance(p, dict) and not p.get("thought")
-            ]
+            texts = [str(p.get("text", "")) for p in parts if isinstance(p, dict) and not p.get("thought")]
             return "".join(texts)
 
         def _extract_tokens(result: dict) -> tuple[int, int]:
@@ -165,4 +161,4 @@ class GeminiAdapter(ProviderAdapter):
         return [self.default_model]
 
 
-# -- sig: mgh-6201.cd.bd955f.f3f3.0d860f
+# -- sig: mgh-6201.cd.bd955f.f3f3.fab736

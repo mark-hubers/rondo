@@ -25,6 +25,7 @@ import os
 import tempfile
 import threading
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +35,7 @@ from typing import Any
 # -- (mcp_dispatch → mcp_tools → mcp_compose → mcp_dispatch).
 # -- RONDO-222: all lazy imports moved to top — dependency analysis confirmed
 # -- no cycles (all targets are leaf/core modules that don't import mcp_dispatch).
-from rondo.audit import AuditConfig, AuditTrail
+from rondo.audit import AuditConfig, AuditTrail, resolve_audit_dir
 from rondo.config import (
     DEFAULT_AUDIT_DIR,
     RondoConfig,
@@ -472,17 +473,26 @@ def _run_provider_round(
     return task_results
 
 
-def _get_task_names(file_path: str, prompt: str) -> list[str]:
-    """U-31 + U-54: pre-populate task names for background progress tracking."""
+def _get_round_info(file_path: str, prompt: str) -> tuple[str, list[str]]:
+    """U-31 + U-54: (round_name, task names) for background progress tracking.
+
+    The round name is what the audit trail records per task, so it is the key that
+    lets rondo_run_status count finished tasks while the dispatch is still running.
+    """
     if prompt:
-        return ["inline-task"]
+        return "inline", ["inline-task"]
     try:
         from rondo.round_loader import load_round  # pylint: disable=import-outside-toplevel
 
         rd = load_round(file_path)
-        return [t.name for t in rd.tasks]
+        return str(getattr(rd, "name", "") or ""), [t.name for t in rd.tasks]
     except (FileNotFoundError, AttributeError, TypeError, ImportError, ValueError, OSError, json.JSONDecodeError):
-        return []
+        return "", []
+
+
+def _get_task_names(file_path: str, prompt: str) -> list[str]:
+    """Task names only; kept for callers that predate _get_round_info."""
+    return _get_round_info(file_path, prompt)[1]
 
 
 def _validate_run_inputs(file_path: str, project: str, prompt: str) -> tuple[str, str, str | None]:
@@ -1213,12 +1223,18 @@ def _start_background_dispatch(file_path: str, prompt: str, dispatch_fn: Any, se
     dispatch_id = f"mcp-{uuid.uuid4().hex[:12]}"
     _prune_background()
 
-    task_names = _get_task_names(file_path, prompt)
+    round_name, task_names = _get_round_info(file_path, prompt)
     with _background_lock:
         _background_results[dispatch_id] = {
             "schema_version": ENVELOPE_SCHEMA_VERSION,
             "status": "running",
             "dispatch_id": dispatch_id,
+            # -- round_name + started_at let rondo_run_status read live per-task
+            # -- progress from the audit trail (see _live_counts). Before this the
+            # -- counts below stayed at 0 done / N pending until the whole round
+            # -- finished (measured 2026-09-18 on a 346-task round: 0 done for 40 min).
+            "round_name": round_name,
+            "started_at": datetime.now(UTC).isoformat(),
             "tasks": [{"name": tn, "status": "pending"} for tn in task_names],
             "done_count": 0,
             "error_count": 0,
@@ -1230,7 +1246,12 @@ def _start_background_dispatch(file_path: str, prompt: str, dispatch_fn: Any, se
         }
 
     def _bg_worker() -> None:
-        result = normalize_envelope(dispatch_fn())
+        # -- Bind this dispatch id as the request id for the worker thread, so every
+        # -- audit INTENT/OUTCOME the tasks write carries it; rondo_run_status then
+        # -- correlates on it exactly instead of on round + task names + time
+        # -- (a concurrent run of the same round cannot contaminate the counts).
+        with bind_request_id(dispatch_id):
+            result = normalize_envelope(dispatch_fn())
         result["dispatch_id"] = dispatch_id
         with _background_lock:
             _background_results[dispatch_id] = result
@@ -1254,6 +1275,98 @@ def _start_background_dispatch(file_path: str, prompt: str, dispatch_fn: Any, se
 
 
 _STATUS_SHORT = {"running": "w", "done": "d", "partial": "p", "error": "e", "dispatched": "w"}
+
+# -- Audit OUTCOME statuses that end a task, mapped to the envelope counter they feed.
+_TERMINAL_COUNTER = {
+    "done": "done_count",
+    "skipped": "done_count",
+    "error": "error_count",
+    "blocked": "error_count",
+    "partial": "partial_count",
+}
+
+
+def _record_is_ours(rec: dict, dispatch_id: str, round_name: str, started_at: str) -> bool:
+    """Does this audit record belong to this dispatch?
+
+    A request_id binds a record to one dispatch exactly (the worker sets it).
+    Records without one (older Rondo) fall back to round name + dispatched_at.
+    """
+    rid = rec.get("request_id") or ""
+    if rid:
+        return rid == dispatch_id
+    return rec.get("round_name") == round_name and str(rec.get("dispatched_at") or "") >= started_at
+
+
+def _parse_audit_line(line: str, needles: tuple[str, ...]) -> dict | None:
+    """One audit line as a record, or None when it cannot be about this round.
+
+    The substring prefilter runs before json.loads; json writers escape non-ASCII,
+    so both spellings of the round name are in the needles.
+    """
+    if not any(n and n in line for n in needles):
+        return None
+    try:
+        rec = json.loads(line)
+    except json.JSONDecodeError:
+        return None
+    return rec if isinstance(rec, dict) else None
+
+
+def _latest_task_statuses(path: Path, needles: tuple[str, ...], names: set[str], entry: dict) -> dict[str, str] | None:
+    """Newest known status per task name from the audit file; None when unreadable.
+
+    INTENT becomes in_progress; a terminal OUTCOME keeps its status; anything else
+    is ignored, never shown.
+    """
+    dispatch_id = entry.get("dispatch_id") or ""
+    round_name = entry.get("round_name") or ""
+    started_at = entry.get("started_at") or ""
+    latest: dict[str, str] = {}
+    try:
+        with path.open(encoding="utf-8") as fh:
+            for line in fh:
+                rec = _parse_audit_line(line, needles)
+                if rec is None or rec.get("task_name") not in names:
+                    continue
+                if not _record_is_ours(rec, dispatch_id, round_name, started_at):
+                    continue
+                status = str(rec.get("status") or "").lower()
+                if status == "intent":
+                    latest[rec["task_name"]] = "in_progress"
+                elif status in _TERMINAL_COUNTER:
+                    latest[rec["task_name"]] = status
+    except OSError:
+        return None
+    return latest
+
+
+def _live_counts(entry: dict) -> dict | None:
+    """Per-task progress for a still-running background dispatch, from the audit trail.
+
+    The dispatch closure is opaque until it returns, but every task writes an INTENT
+    record before it runs and an OUTCOME record after (STD-113). See
+    _record_is_ours for which records count. Returns None when nothing can be read.
+    """
+    round_name = entry.get("round_name") or ""
+    started_at = entry.get("started_at") or ""
+    order = [t.get("name", "") for t in entry.get("tasks", []) if isinstance(t, dict)]
+    names = set(order)
+    if not round_name or not started_at or not names:
+        return None
+    path = resolve_audit_dir() / "rondo_audit.jsonl"
+    needles = (round_name, json.dumps(round_name)[1:-1], entry.get("dispatch_id") or "")
+    latest = _latest_task_statuses(path, needles, names, entry)
+    if latest is None:
+        return None
+    counts = {"done_count": 0, "error_count": 0, "partial_count": 0, "pending_count": 0}
+    tasks = []
+    for name in order:
+        status = latest.get(name, "pending")
+        tasks.append({"name": name, "status": status})
+        # -- in_progress has no envelope slot; it stays in pending until its OUTCOME lands
+        counts[_TERMINAL_COUNTER.get(status, "pending_count")] += 1
+    return {**counts, "tasks": tasks}
 
 
 def rondo_run_status(dispatch_id: str = "", brief: bool = False, heartbeat: bool = False) -> str:
@@ -1281,6 +1394,12 @@ def rondo_run_status(dispatch_id: str = "", brief: bool = False, heartbeat: bool
             ),
             indent=2,
         )
+
+    # -- Still running: overlay live per-task counts from the audit trail on a copy.
+    if result.get("status") in ("running", "dispatched"):
+        live = _live_counts(result)
+        if live:
+            result = {**result, **live}
 
     # -- U-50: heartbeat mode — ultra-compact (~10 tokens)
     if heartbeat:
@@ -1323,4 +1442,4 @@ def rondo_run_status(dispatch_id: str = "", brief: bool = False, heartbeat: bool
 # -- ──────────────────────────────────────────────────────────────
 
 
-# -- sig: mgh-6201.cd.bd955f.41eb.bc8ae6
+# -- sig: mgh-6201.cd.bd955f.41eb.4632ce

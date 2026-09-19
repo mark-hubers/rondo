@@ -16,6 +16,8 @@ THE CONTRACT:
   - missing candidates/parts still yields "" (req 070 gate), never raises
 
 Every test drives the REAL GeminiAdapter with urllib.request.urlopen patched.
+
+VER-001 verification matrix: multi-part join, thought parts dropped, req 070 gate.
 """
 
 from __future__ import annotations
@@ -78,3 +80,6 @@ def test_missing_parts_yields_empty_not_raise() -> None:
     with patch("urllib.request.urlopen", return_value=resp):
         result = adapter.dispatch(prompt="x", model=_MODEL)
     assert result.raw_output == ""
+
+
+# -- sig: mgh-6201.cd.bd955f.60fc.c45d82

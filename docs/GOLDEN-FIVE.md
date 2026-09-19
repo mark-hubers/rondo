@@ -14,9 +14,10 @@ the redacted report for you).
 rondo doctor
 ```
 
-Six checks — config, provider keys (shown last-4 only, never full), model
-registry, data dirs, the claude binary, versions. Every non-PASS row comes
-with a one-line fix. Exit 0 = healthy.
+Seven checks — config, provider keys (shown last-4 only, never full), model
+registry, data dirs, the claude binary, versions, and the MCP server import
+(a reinstall that drifts the `mcp` library breaks `rondo mcp` silently).
+Every non-PASS row comes with a one-line fix. Exit 0 = healthy.
 
 Something wrong and you want help? `rondo doctor --bundle` writes a
 secrets-redacted report file you can paste into an issue.

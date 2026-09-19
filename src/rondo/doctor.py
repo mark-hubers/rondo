@@ -14,7 +14,7 @@ Contract:
     - offline-tolerant: missing network degrades to WARN (036)
 
 Import direction:
-    doctor.py → config, model_registry, retry_queue, sanitize (lazy)
+    doctor.py → config, model_registry, retry_queue, sanitize, mcp_server (lazy)
 """
 
 from __future__ import annotations
@@ -215,6 +215,41 @@ def _check_versions() -> DoctorCheck:
     return DoctorCheck("versions", "PASS", detail)
 
 
+def _import_mcp_server() -> str:
+    """Import the MCP server module and return the `mcp` library version.
+
+    Seam for tests. The import IS the check: `rondo mcp` starts by importing
+    rondo.mcp_server, and that is the line a library drift breaks.
+    """
+    from importlib.metadata import version  # pylint: disable=import-outside-toplevel
+
+    import rondo.mcp_server  # noqa: F401  pylint: disable=import-outside-toplevel,unused-import
+
+    return version("mcp")
+
+
+# -- RONDO-436 (2026-09-19): `uv tool install --force` resolved mcp 2.2.0, which
+# -- renamed FastMCP to MCPServer. `rondo mcp` died on its first import, Claude
+# -- Code showed "rondo · failed", and `rondo doctor` reported 0 FAIL because no
+# -- check had ever imported the server. pyproject now pins mcp<2; this row is
+# -- the alarm for the next drift of any kind.
+def _check_mcp_server() -> DoctorCheck:
+    """`rondo mcp` can start: the server module imports — RONDO-436."""
+    try:
+        lib = _import_mcp_server()
+    except Exception as exc:  # noqa: BLE001 -- any import failure is the finding, not a crash
+        return DoctorCheck(
+            "mcp server",
+            "FAIL",
+            f"{type(exc).__name__}: {exc}",
+            fix=(
+                "the installed `mcp` library does not match rondo (needs mcp>=1,<2): "
+                "reinstall with `uv tool install --force <repo-path>`"
+            ),
+        )
+    return DoctorCheck("mcp server", "PASS", f"mcp {lib}")
+
+
 DEFAULT_CHECKS: tuple[Callable[[], DoctorCheck], ...] = (
     _check_versions,
     _check_config,
@@ -222,6 +257,7 @@ DEFAULT_CHECKS: tuple[Callable[[], DoctorCheck], ...] = (
     _check_registry_cache,
     _check_dirs,
     _check_claude_binary,
+    _check_mcp_server,
 )
 
 
@@ -302,4 +338,4 @@ def build_support_bundle(rows: list[DoctorCheck]) -> str:
     return bundle
 
 
-# -- sig: mgh-6201.cd.bd955f.1deb.e9cf65
+# -- sig: mgh-6201.cd.bd955f.1deb.059b86

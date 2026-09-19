@@ -62,6 +62,41 @@ class TestRunDoctor:
                 assert r.fix, f"{r.name}: non-PASS row missing fix hint (req 031)"
 
 
+class TestMcpServerCheck:
+    """The `rondo mcp` entry point must import, or doctor must say so.
+
+    2026-09-19: a `uv tool install --force` pulled mcp 2.2.0 (FastMCP renamed to
+    MCPServer), `rondo mcp` died on import, and doctor reported 0 FAIL because no
+    check ever imported the server. The install was broken and the diagnosis
+    tool called it healthy.
+    """
+
+    def test_passes_in_this_venv_and_names_the_library_version(self) -> None:
+        from rondo.doctor import _check_mcp_server
+
+        row = _check_mcp_server()
+        assert row.result == "PASS", row
+        assert row.name == "mcp server"
+        assert "mcp " in row.detail, row  # -- the library version, e.g. "mcp 1.26.0"
+
+    def test_import_error_is_a_fail_row_with_a_reinstall_hint(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from rondo import doctor
+
+        def _boom() -> str:
+            raise ImportError("cannot import name 'FastMCP' from 'mcp.server'")
+
+        monkeypatch.setattr(doctor, "_import_mcp_server", _boom)
+        row = doctor._check_mcp_server()
+        assert row.result == "FAIL", row
+        assert "FastMCP" in row.detail
+        assert "mcp>=1,<2" in row.fix and "uv tool install" in row.fix, row.fix
+
+    def test_check_is_in_the_default_set(self) -> None:
+        from rondo.doctor import DEFAULT_CHECKS, _check_mcp_server
+
+        assert _check_mcp_server in DEFAULT_CHECKS
+
+
 class TestExitCode:
     """req 032: 0 = no FAIL, 1 = any FAIL; WARN never fails."""
 
@@ -148,4 +183,4 @@ class TestInstallFreshness:
         assert row.result == "PASS"
 
 
-# -- sig: mgh-6201.cd.bd955f.ca74.5d0db3
+# -- sig: mgh-6201.cd.bd955f.ca74.84fad3

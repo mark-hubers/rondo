@@ -7,7 +7,7 @@
 # from the 4-AI productization review). Preflight answers "can I dispatch
 # RIGHT NOW"; doctor answers "is this INSTALL healthy, and what exactly do
 # I fix": config, provider keys (last-4 only, never full), registry drift,
-# data dirs, claude binary, versions.
+# data dirs, claude binary, versions, MCP server import (RONDO-436).
 #
 # Contracts:
 #   - exit 0 = healthy, 1 = at least one FAIL (WARN never fails) — CI-able

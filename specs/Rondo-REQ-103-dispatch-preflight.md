@@ -96,7 +96,7 @@ the first command support asks anyone to run.*
 
 | ID | Requirement | Priority | Test |
 |----|-------------|----------|------|
-| 030 | `rondo doctor` SHALL diagnose the install WITHOUT dispatching (zero cost): config parse+validate, per-enabled-provider key presence, registry cache age + drift summary, audit/spool/retry dir writability, claude binary, version + Python version | MUST | Doctor checks test |
+| 030 | `rondo doctor` SHALL diagnose the install WITHOUT dispatching (zero cost): config parse+validate, per-enabled-provider key presence, registry cache age + drift summary, audit/spool/retry dir writability, claude binary, version + Python version, MCP server module import + `mcp` library version (RONDO-436: a tool reinstall that resolves `mcp` 2.x breaks `rondo mcp` at import while every other check passes) | MUST | Doctor checks test |
 | 031 | Every check row SHALL report PASS/WARN/FAIL plus a one-line actionable FIX hint — never a raw traceback | MUST | Row format test |
 | 032 | Exit code contract: 0 = no FAIL rows, 1 = at least one FAIL (WARN never fails) — scriptable/CI-able | MUST | Exit code test |
 | 033 | `--json` SHALL emit the full check list machine-readable | MUST | JSON test |

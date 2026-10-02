@@ -471,4 +471,59 @@ rondo/
 
 ---
 
+## Execution Modes: Full Detail
+
+Moved here from the README so the README stays short.
+
+### `plan_only` and `execution` together
+
+Under MCP, `execution="inline"` runs the work in the current session and
+returns results ("inline auto-execute"). If that fails, Rondo falls back to
+a subprocess and says so in the result. `plan_only=true` always returns the
+plan instead of running it, which is useful for debugging.
+
+| plan_only | execution | Result |
+|---|---|---|
+| false | `""` | Inline auto-execute, results |
+| false | `subprocess` | Subprocess results |
+| false | `inline` | Inline auto-execute, results |
+| false | `agent` | Agent plan (host starts the agent) |
+| true | `""` | Inline plan JSON (debug) |
+| true | `subprocess` | Inline plan JSON (plan_only wins) |
+| true | `inline` | Inline plan JSON (debug) |
+| true | `agent` | Agent plan JSON (debug) |
+
+### Host example for `execution="agent"`
+
+When Rondo returns an agent plan, the host starts an agent with it.
+
+```python
+import json
+from rondo.mcp_dispatch import rondo_run_file
+
+plan = json.loads(
+    rondo_run_file(
+        prompt="Review src/rondo/envelope.py and propose safer error handling.",
+        model="sonnet",
+        execution="agent",
+        dry_run=False,
+    )
+)
+
+if plan.get("kind") == "agent_dispatch_plan":
+    # -- Host contract: spawn an Agent using plan prompt/model/project.
+    host.spawn_agent(
+        model=plan["model"],
+        prompt=plan["prompt"],
+        working_dir=plan.get("project") or ".",
+    )
+```
+
+### Claude subscription auth
+
+`auth=max` works on the subprocess path only and is left out of public
+builds.
+
+---
+
 *Built by Mark G. Hubers with Claude Code (Opus). Session 97.*

@@ -18,3 +18,9 @@ build/
 # -- Competitive reference clones (loop/agent repos for me + Cursor to read).
 # -- Local reference DATA, not part of rondo. Refresh via reference/README.md.
 reference/loop-repos/
+
+## local session log — never publish (SIGNED SHOWCASE posture)
+SESSION-HISTORY.md
+
+## macOS Finder files
+.DS_Store

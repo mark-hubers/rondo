@@ -49,6 +49,18 @@ MODEL_CONTEXT_LIMITS: dict[str, int] = {
     "opus": 200_000,
     "sonnet[1m]": 1_000_000,
     "opus[1m]": 1_000_000,
+    # -- Anthropic API IDs (claude-api skill model table, cached 2026-09-25).
+    # -- Without these, routed tier models fell to the 100K default and big
+    # -- prompts were refused before dispatch (measured 2026-10-05).
+    "claude-fable-5-1": 1_000_000,
+    "claude-fable-5": 1_000_000,
+    "claude-opus-5-5": 1_000_000,
+    "claude-sonnet-5-5": 1_000_000,
+    "claude-opus-4-8": 1_000_000,
+    "claude-opus-4-6": 1_000_000,
+    "claude-sonnet-4-6": 1_000_000,
+    "claude-haiku-4-5": 200_000,
+    "claude-haiku-4-5-20251001": 200_000,
     # -- Gemini
     "gemini-2.5-flash": 1_000_000,
     "gemini-2.5-pro": 2_000_000,

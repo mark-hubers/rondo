@@ -86,11 +86,13 @@ class TestProviderRouting:
     def test_claude_shorthand_to_anthropic_api_id(self) -> None:
         from rondo.providers import claude_shorthand_to_anthropic_api_id
 
-        assert claude_shorthand_to_anthropic_api_id("sonnet") == "claude-sonnet-4-6"
+        # -- 2026-10-05: shorthand tracks the current generation (all live-canaried).
+        assert claude_shorthand_to_anthropic_api_id("sonnet") == "claude-sonnet-5-5"
         assert claude_shorthand_to_anthropic_api_id("haiku") == "claude-haiku-4-5"
-        assert claude_shorthand_to_anthropic_api_id("opus") == "claude-opus-4-6"
-        assert claude_shorthand_to_anthropic_api_id("sonnet[1m]") == "claude-sonnet-4-6"
-        assert claude_shorthand_to_anthropic_api_id("opus[1m]") == "claude-opus-4-6"
+        assert claude_shorthand_to_anthropic_api_id("opus") == "claude-opus-5-5"
+        assert claude_shorthand_to_anthropic_api_id("sonnet[1m]") == "claude-sonnet-5-5"
+        assert claude_shorthand_to_anthropic_api_id("opus[1m]") == "claude-opus-5-5"
+        assert claude_shorthand_to_anthropic_api_id("unknown") == "claude-sonnet-5-5"
 
     def test_route_ollama_models_legacy(self) -> None:
         """Legacy prefix matching still works for backward compat."""
@@ -147,12 +149,13 @@ class TestProviderRouting:
         """recommend_model returns best model for task type — cloud providers are defaults."""
         from rondo.providers import recommend_model
 
-        assert recommend_model("code-review") == "gemini:gemini-2.5-flash"
-        assert recommend_model("reasoning") == "gemini:gemini-2.5-flash"
+        # -- 2026-10-05: built-in defaults moved off retired/pinned IDs.
+        assert recommend_model("code-review") == "gemini:gemini-flash-latest"
+        assert recommend_model("reasoning") == "gemini:gemini-flash-latest"
         assert recommend_model("classify") == "llama3.1:8b"
-        assert recommend_model("structured-json") == "gemini:gemini-2.5-flash"
-        assert recommend_model("general") == "gemini:gemini-2.5-flash"
-        assert recommend_model("security") == "mistral:mistral-large-latest"
+        assert recommend_model("structured-json") == "gemini:gemini-flash-latest"
+        assert recommend_model("general") == "gemini:gemini-flash-latest"
+        assert recommend_model("security") == "mistral:mistral-medium-2604"
         assert recommend_model("unknown-type") == "sonnet"  ## default to Claude
 
     def test_recommend_model_config_override(self, tmp_path) -> None:
@@ -176,14 +179,14 @@ class TestProviderRouting:
 
     def test_load_task_models_missing_file(self) -> None:
         """load_task_models handles missing config gracefully."""
-        from rondo.providers import _task_model_overrides, load_task_models
+        from rondo.providers import _DEFAULT_TASK_MODELS, _task_model_overrides, load_task_models
 
         # -- Clear any leftover overrides from prior tests
         _task_model_overrides.clear()
         # -- Non-existent file should return defaults, not crash
         result = load_task_models("/tmp/nonexistent-rondo-config.toml")
         assert "code-review" in result
-        assert result["code-review"] == "gemini:gemini-2.5-flash"
+        assert result["code-review"] == _DEFAULT_TASK_MODELS["code-review"]
 
 
 # -- ──────────────────────────────────────────────────────────────
@@ -1319,10 +1322,10 @@ class TestFableModel:
     """
 
     def test_fable_shorthand_maps_to_api_id(self) -> None:
-        """In-session/subprocess: `fable` shorthand → claude-fable-5 API id."""
+        """In-session/subprocess: `fable` shorthand → current Fable API id (5.1, same price as 5)."""
         from rondo.providers import claude_shorthand_to_anthropic_api_id
 
-        assert claude_shorthand_to_anthropic_api_id("fable") == "claude-fable-5"
+        assert claude_shorthand_to_anthropic_api_id("fable") == "claude-fable-5-1"
 
     def test_fable_is_claude_model(self) -> None:
         """Routing: `fable` is a known Claude model (inline/agent/subprocess)."""
@@ -1335,6 +1338,28 @@ class TestFableModel:
         from rondo.adapters.anthropic_api import AnthropicAPIAdapter
 
         assert AnthropicAPIAdapter(api_key="test").is_thinking_model("claude-fable-5") is True
+
+    @pytest.mark.parametrize(
+        ("model", "expected"),
+        [
+            # -- 5.x Opus/Sonnet reject `temperature` (live 400, 2026-10-05 canary).
+            ("claude-opus-5-5", True),
+            ("claude-sonnet-5-5", True),
+            ("claude-opus-5", True),
+            ("claude-sonnet-5", True),
+            ("claude-fable-5-1", True),
+            # -- older generations keep the classic payload; haiku-4-5 must NOT
+            # -- match (a loose "claude-*-5*" pattern would catch it).
+            ("claude-haiku-4-5-20251001", False),
+            ("claude-opus-4-5-20251101", False),
+            ("claude-sonnet-4-6", False),
+        ],
+    )
+    def test_5x_generation_is_thinking_model(self, model: str, expected: bool) -> None:
+        """API path: Claude 5.x models classify as thinking-default (else HTTP 400)."""
+        from rondo.adapters.anthropic_api import AnthropicAPIAdapter
+
+        assert AnthropicAPIAdapter(api_key="test").is_thinking_model(model) is expected
 
     def test_fable_payload_omits_temperature_uses_adaptive(self) -> None:
         """API path: Fable gets the adaptive/no-temperature payload it requires."""
@@ -1349,11 +1374,41 @@ class TestFableModel:
 
         assert "claude-fable-5" in AnthropicAPIAdapter(api_key="test").models()
 
+    def test_models_list_includes_routed_tiers(self) -> None:
+        """Req 207: health/benchmark see the routed 5.5 tiers + current Fable as available."""
+        from rondo.adapters.anthropic_api import AnthropicAPIAdapter
+
+        listed = AnthropicAPIAdapter(api_key="test").models()
+        for model in ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5", "claude-fable-5-1"):
+            assert model in listed
+
     def test_fable_pricing_is_flagship_rate(self) -> None:
         """Honesty: real $10/1M in, $50/1M out — never the silent $1/$3 default."""
         from rondo.adapters.chat_completions import compute_cost_usd
 
         assert compute_cost_usd("claude-fable-5", 1_000_000, 1_000_000) == 60.0
+
+    @pytest.mark.parametrize(
+        ("model", "per_1m_in_plus_out"),
+        [
+            # -- Anthropic: claude-api skill model table (cached 2026-09-25).
+            ("claude-opus-5-5", 4.00 + 20.00),
+            ("claude-sonnet-5-5", 2.00 + 10.00),
+            ("claude-fable-5-1", 10.00 + 50.00),
+            ("claude-haiku-4-5", 1.00 + 5.00),
+            ("claude-haiku-4-5-20251001", 1.00 + 5.00),  # -- the dated ID the config routes
+            ("claude-opus-4-6", 5.00 + 25.00),
+            # -- OpenAI: ~/.rondo/config.toml tier comments (cut 2026-07-30; sol promo to 2026-11-21).
+            ("gpt-5.6-luna", 0.20 + 1.20),
+            ("gpt-5.6-terra", 2.00 + 12.00),
+            ("gpt-5.6-sol", 4.00 + 20.00),
+        ],
+    )
+    def test_routed_tier_models_have_real_pricing(self, model: str, per_1m_in_plus_out: float) -> None:
+        """Honesty: every routed tier model is priced, never the silent $1/$3 default."""
+        from rondo.adapters.chat_completions import compute_cost_usd
+
+        assert compute_cost_usd(model, 1_000_000, 1_000_000) == pytest.approx(per_1m_in_plus_out)
 
 
 class TestStreamingDispatch:
@@ -1685,6 +1740,41 @@ class TestTierResolutionSelfInitializes:
         provider, model = prov.parse_model("gemini:low")
         assert provider == "gemini"
         assert model == "gemini-flash-lite-latest", "tier must self-resolve from config without a startup ritual"
+
+
+class TestRoutedClaudeContextLimits:
+    """Pre-dispatch size check knows the real context window of routed Claude models.
+
+    Measured 2026-10-05: a 150K-token prompt to anthropic:claude-opus-5-5 (1M
+    context) was refused at the 100K unknown-model default before dispatch.
+    Windows from the claude-api skill model table (cached 2026-09-25).
+    """
+
+    @pytest.mark.parametrize(
+        ("model", "window"),
+        [
+            ("claude-opus-5-5", 1_000_000),
+            ("claude-sonnet-5-5", 1_000_000),
+            ("claude-fable-5-1", 1_000_000),
+            ("claude-fable-5", 1_000_000),
+            ("claude-opus-4-8", 1_000_000),
+            ("claude-opus-4-6", 1_000_000),
+            ("claude-sonnet-4-6", 1_000_000),
+            ("claude-haiku-4-5", 200_000),
+            ("claude-haiku-4-5-20251001", 200_000),
+        ],
+    )
+    def test_window(self, model: str, window: int) -> None:
+        from rondo.dispatch_routing import check_context_limit
+
+        assert check_context_limit(model, "x")[2] == window
+
+    def test_big_prompt_to_opus_5_5_routes_not_refused(self) -> None:
+        """~150K tokens fits a 1M model; the plan must route, not error."""
+        from rondo.dispatch_routing import resolve_dispatch_engine
+
+        plan = resolve_dispatch_engine("anthropic:claude-opus-5-5", prompt="word " * 120_000)
+        assert plan["engine"] == "http", plan.get("reason", "")
 
 
 # -- sig: mgh-6201.cd.bd955f.2c31.758fe5

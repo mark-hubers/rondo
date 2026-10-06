@@ -40,8 +40,9 @@ class TestMultiReview:
         assert result["provider_count"] == 3
         providers = [p["provider"] for p in result["per_provider"]]
         assert "local:qwen2.5:32b" in providers
-        assert "gemini:gemini-2.5-flash" in providers
-        assert "grok:grok-3" in providers
+        # -- 2026-10-05: grok-3 was retired upstream; defaults moved to served IDs.
+        assert "gemini:gemini-flash-latest" in providers
+        assert "grok:grok-4.7" in providers
 
     def test_non_prefixed_provider_models_are_normalized(self) -> None:
         from rondo.mcp_server import rondo_multi_review
@@ -667,7 +668,13 @@ class TestCostEstimatorCalibration:
         ]
         prompt = "x" * 100_000  # -- ~25K tokens
         cost = _estimate_dispatch_cost(provider_models, prompt, "high")
-        assert cost > 1.50, f"4x Opus on 100K prompt should exceed $1.50, got ${cost:.4f}"
+        # -- 2026-10-05: threshold was $1.50 while the table priced opus-4-6 at a
+        # -- wrong $15/$75. At the real $5/$25 (claude-api skill table) this is
+        # -- ~$0.91. The guard that matters: real pricing, not the $1/$3 default
+        # -- (~$0.16 for the same call), which is what let big Opus spend through.
+        default_priced = _estimate_dispatch_cost(["anthropic:unpriced-model"] * 4, prompt, "high")
+        assert cost > 0.85, f"4x Opus on 100K prompt should exceed $0.85, got ${cost:.4f}"
+        assert cost > 5 * default_priced, f"Opus priced near the $1/$3 default: ${cost:.4f}"
 
     def test_bare_provider_name_fallback(self) -> None:
         # -- Bare "openai" (no :model) uses _DEFAULT_COST, doesn't crash

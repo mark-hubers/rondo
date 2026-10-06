@@ -105,11 +105,12 @@ The adapter pattern isolates provider specifics: one class per provider, one int
 
 | ID | Requirement | Priority | Verified By |
 |----|-------------|----------|-------------|
-| 041 | Each provider config MUST define 3 model tiers: `cheap_model` (fast/lowest cost), `default_model` (balanced), `best_model` (highest quality). Exact model names per provider. | MUST | Config test |
+| 041 | Each provider config MUST define `best_model` (highest quality) and SHOULD define `cheap_model` (fast/lowest cost) and `default_model` (balanced). Exact model names per provider. A blank tier resolves per req 325. | MUST | Config test |
 | 042 | Tier resolution: `provider:tier` syntax resolves via config lookup. `gemini:high` → `[providers.gemini].best_model`. `gemini:low` → `cheap_model`. `gemini:default` or `gemini:` → `default_model`. | MUST | Tier test |
 | 043 | Exact model name ALWAYS beats tier. `gemini:flash` → literal model "flash", not a tier lookup. Precedence: exact model > tier > default. | MUST | Precedence test |
 | 044 | Tier names are fixed: `high`, `default`, `low`. No custom tier names in v1 (simplicity — 4 AI bodies agreed 3 tiers is right starting point). | MUST | Validation test |
-| 045 | If a provider has fewer than 3 distinct models, tiers MAY point to the same model (e.g., Grok: `best_model = "grok-3"`, `default_model = "grok-3"`). | SHOULD | Config test |
+| 045 | If a provider has fewer than 3 distinct models, tiers MAY point to the same model (e.g., Grok: `best_model = "grok-3"`, `default_model = "grok-3"`). Preferred since 2026-10-05: leave the slot blank and let req 325 fill it. | SHOULD | Config test |
+| 325 | **Tier fallback goes UP.** A blank or missing tier resolves to the next tier up: `low` → `default` → `high`. Only when nothing is set above does it fall back down. Every resolution path (`provider:tier`, `rondo_cloud`, bare provider names in multi-review, `rondo_review_file`, ai-review merge) MUST use the one helper `model_registry.tier_model()`, so they cannot disagree. A tier word MUST never be sent to an API as a model name. (2026-10-05: xAI serves one text tier; Grok config sets only `best_model`.) | MUST | `tests/unit/test_tier_fallback.py` |
 
 ### ai-review script (`scripts/ai_review.py`) — Rondo SSOT for tier models
 

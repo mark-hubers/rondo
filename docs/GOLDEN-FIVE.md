@@ -95,7 +95,7 @@ it). That's the one thing single-vendor tools can't copy. Full thesis:
 | Want | Go to |
 |------|-------|
 | The thesis (the cross-vendor jury) | `docs/CROSS-VENDOR-JURY.md` |
-| All runnable examples (101) | `examples/INDEX.md` |
+| All runnable examples (102) | `examples/INDEX.md` |
 | Full getting-started (incl. the 30-second glossary) | `docs/GETTING-STARTED.md` |
 | The error contract | `docs/ERROR-ENVELOPE-CONTRACT.md` |
 | MCP (Claude Code) path | `examples/mcp/README.md` |

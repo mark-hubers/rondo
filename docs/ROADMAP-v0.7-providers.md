@@ -66,7 +66,7 @@ keychain_item = "grok_api_key"
 [providers.mistral]
 enabled = true
 base_url = "https://api.mistral.ai/v1"
-model = "mistral-large-latest"
+model = "mistral-large-latest"   # historical v0.7 plan; this model was retired 2026-09
 keychain_item = "mistral_api_key"
 
 [providers.anthropic]

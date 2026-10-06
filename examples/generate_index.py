@@ -16,7 +16,7 @@ from pathlib import Path
 
 META_RE = re.compile(r"^\s*#\s*rondo-meta:\s*(.+?)\s*$")
 MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
-EXPECTED_EXAMPLE_COUNT = 101  # -- RONDO-419: +controlled_review_loop (live Claude control + other-AI-body jury)
+EXPECTED_EXAMPLE_COUNT = 102  # -- REQ-109 req 325: +tier_fallback (blank tier falls back up)
 
 
 def _collect_example_files(examples_dir: Path) -> list[Path]:

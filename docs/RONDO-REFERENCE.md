@@ -60,10 +60,10 @@ Model strings route to adapters automatically:
 | Prefix | Provider | Adapter | Example |
 |--------|----------|---------|---------|
 | `gemini:` | Google Gemini | GeminiAdapter | `gemini:gemini-flash-latest`, `gemini:gemini-pro-latest` |
-| `grok:` | xAI Grok | ChatCompletionsAdapter | `grok:grok-4.3` |
-| `mistral:` | Mistral | ChatCompletionsAdapter | `mistral:mistral-large-latest` |
-| `openai:` | OpenAI | ChatCompletionsAdapter | `openai:gpt-5.5` |
-| `anthropic:` | Anthropic API | AnthropicAPIAdapter | `anthropic:claude-sonnet-4-6` |
+| `grok:` | xAI Grok | ChatCompletionsAdapter | `grok:grok-4.7` |
+| `mistral:` | Mistral | ChatCompletionsAdapter | `mistral:mistral-medium-2604` |
+| `openai:` | OpenAI | ChatCompletionsAdapter | `openai:gpt-5.6-terra` |
+| `anthropic:` | Anthropic API | AnthropicAPIAdapter | `anthropic:claude-sonnet-5-5` |
 | `local:` | Ollama | OllamaAdapter | `local:llama3.1:8b` |
 | *(no prefix)* | Claude CLI | subprocess | `sonnet`, `opus`, `haiku` |
 
@@ -76,6 +76,10 @@ Each provider defines 3 tiers in `~/.rondo/config.toml`:
 | **high** | Architecture decisions, deep analysis | `--cloud high` or `tier="high"` |
 | **default** | Standard reviews, code analysis | *(default)* |
 | **low** | Fast checks, simple scans | `--cloud low` or `tier="low"` |
+
+A blank tier falls back to the next tier **up**: low → default → high (REQ-109 req 325).
+A provider with one model only needs `best_model`. Grok is set up that way.
+See `examples/api/tier_fallback.py`.
 
 ### API Key Chain (REQ-109 reqs 035-040)
 

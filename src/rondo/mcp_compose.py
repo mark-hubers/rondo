@@ -164,7 +164,11 @@ def rondo_review_file(
 
     # -- Resolve providers from tier + config if not specified
     if not providers or providers == "[]":
-        from rondo.providers import _providers_config, load_providers_config  # pylint: disable=import-outside-toplevel
+        from rondo.providers import (  # pylint: disable=import-outside-toplevel
+            _providers_config,
+            load_providers_config,
+            tier_model,
+        )
 
         load_providers_config()
         tier_map = {"high": "best_model", "default": "default_model", "low": "cheap_model"}
@@ -179,7 +183,7 @@ def rondo_review_file(
 
         resolved = []
         for name in profile_providers:
-            model = _providers_config.get(name, {}).get(tier_key, "")
+            model = tier_model(_providers_config.get(name, {}), tier_key)  # -- req 325
             resolved.append(f"{name}:{model}" if model else name)
         providers = json.dumps(resolved)
 
@@ -341,7 +345,7 @@ def rondo_multi_review(  # pylint: disable=too-many-branches
     Args:
         prompt: Content to review.
         providers: JSON array of provider names or provider:model strings.
-                   Default: ["local:qwen2.5:32b", "gemini:gemini-2.5-flash", "grok:grok-3"].
+                   Default: ["local:qwen2.5:32b", "gemini:gemini-flash-latest", "grok:grok-4.7"].
                    Tip: pass bare names (["gemini", "grok"]) to use top-tier models via `tier`.
         tier: Model tier when resolving bare provider names (ignored for explicit models).
               "high"    -> best_model    (default for multi_review — deep reviews need quality)
@@ -370,7 +374,8 @@ def rondo_multi_review(  # pylint: disable=too-many-branches
         return json.dumps({"status": "error", "error": "Prompt is empty", "code": "ERR_INVALID_INPUT"})
 
     if not provider_list:
-        provider_list = ["local:qwen2.5:32b", "gemini:gemini-2.5-flash", "grok:grok-3"]
+        # -- 2026-10-05: grok-3 was retired upstream; served IDs only.
+        provider_list = ["local:qwen2.5:32b", "gemini:gemini-flash-latest", "grok:grok-4.7"]
     provider_list = [_normalize_provider_model(p, tier=tier) for p in provider_list]
 
     per_provider: list[dict] = []
@@ -724,13 +729,17 @@ def _normalize_provider_model(provider_model: str, tier: str = "default") -> str
     # -- model-name prefix heuristics, otherwise "gemini" matches "if 'gemini'
     # -- in lower" and mangles into "gemini:gemini" (invalid model → 404).
     if lower in _PROVIDER_PREFIXES:
-        from rondo.providers import _providers_config, load_providers_config  # pylint: disable=import-outside-toplevel
+        from rondo.providers import (  # pylint: disable=import-outside-toplevel
+            _providers_config,
+            load_providers_config,
+            tier_model,
+        )
 
         load_providers_config()
         tier_key_map = {"high": "best_model", "default": "default_model", "low": "cheap_model"}
         tier_key = tier_key_map.get(tier, "default_model")
-        cfg = _providers_config.get(lower, {})
-        resolved = str(cfg.get(tier_key, "")).strip() or str(cfg.get("default_model", "")).strip()
+        # -- req 325: blank tier falls back up (was: down to default_model).
+        resolved = tier_model(_providers_config.get(lower, {}), tier_key)
         if resolved:
             return f"{lower}:{resolved}"
         if lower == "local":

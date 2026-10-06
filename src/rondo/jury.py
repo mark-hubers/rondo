@@ -26,7 +26,9 @@ from rondo.verify import extract_json_object
 
 JurorDispatch = Callable[[str, str], dict[str, Any]]
 
-DEFAULT_JURORS = ["gemini:high", "grok:grok-4.3"]
+# -- Tier names on both sides so jurors follow config (REQ-109 req 325 fills
+# -- grok's blank tiers). Was a pinned grok-4.3 until 2026-10-05.
+DEFAULT_JURORS = ["gemini:high", "grok:high"]
 
 
 def _review_prompt(artifact: str, question: str) -> str:

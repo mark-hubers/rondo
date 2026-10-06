@@ -43,17 +43,17 @@ trust = "trusted"
 
 [providers.openai]
 enabled = true
-cheap_model = "gpt-5.4-nano"            ## low — cheapest OpenAI
-default_model = "gpt-5.4-mini"         ## mid — balanced code + cost
-best_model = "gpt-5.5"                 ## high — best for deep code review
+cheap_model = "gpt-5.6-luna"            ## low — cheapest OpenAI ($0.20/$1.20 per 1M, 2026-07-30)
+default_model = "gpt-5.6-terra"         ## mid — balanced code + cost ($2.00/$12.00 per 1M)
+best_model = "gpt-5.6-sol"              ## high — deep code review ($4.00/$20.00 per 1M, promo to 2026-11-21)
 trust = "trusted"
 ## Key: OPENAI_API_KEY env var, or macOS Keychain ace.ai-key.openai
 
 [providers.grok]
 enabled = true
-cheap_model = "grok-4.3"
-default_model = "grok-4.3"
-best_model = "grok-4.3"
+## xAI serves one text tier. Leave cheap_model / default_model out: a blank
+## tier falls back UP to best_model (REQ-109 req 325).
+best_model = "grok-4.7"                 ## high — newest served grok text model (2026-10-05)
 trust = "untrusted"
 ## Key: XAI_API_KEY env var, or macOS Keychain ace.ai-key.grok
 
@@ -61,15 +61,15 @@ trust = "untrusted"
 enabled = true
 cheap_model = "mistral-small-latest"    ## low — cheapest generalist
 default_model = "mistral-medium-latest" ## mid — balanced mid-tier
-best_model = "mistral-large-latest"     ## high — Mistral flagship
+best_model = "mistral-medium-2604"      ## high — top served model (mistral-large-latest retired 2026-09)
 trust = "trusted"
 ## Key: MISTRAL_API_KEY env var, or macOS Keychain ace.ai-key.mistral
 
 [providers.anthropic]
 enabled = true
-cheap_model = "claude-haiku-4-5"
-default_model = "claude-sonnet-4-6"
-best_model = "claude-opus-4-8"
+cheap_model = "claude-haiku-4-5-20251001"  ## low — dated ID: the undated alias is not served
+default_model = "claude-sonnet-5-5"         ## mid — $2/$10 per 1M
+best_model = "claude-opus-5-5"              ## high — $4/$20 per 1M. Fable: opt in by exact name
 trust = "trusted"
 ## Key: ANTHROPIC_API_KEY env var, or macOS Keychain ace.ai-key.anthropic
 
@@ -148,11 +148,11 @@ summarize = "gemini:gemini-flash-latest"
 general = "gemini:gemini-flash-latest"
 research = "gemini:gemini-flash-latest"
 analysis = "gemini:gemini-flash-latest"
-security = "mistral:mistral-large-latest"
+security = "mistral:mistral-medium-2604"
 
 [routing.multi_review]
-## code-review = ["gemini:gemini-flash-latest", "grok:grok-4.3"]
-## security = ["gemini:gemini-flash-latest", "grok:grok-4.3", "mistral:mistral-large-latest"]
+## code-review = ["gemini:gemini-flash-latest", "grok:grok-4.7"]
+## security = ["gemini:gemini-flash-latest", "grok:grok-4.7", "mistral:mistral-medium-2604"]
 
 ## -- HTTP read-timeouts in seconds (REQ-109 req 212). COALESCE: a
 ## -- per-dispatch timeout_sec wins, then these, then built-in defaults

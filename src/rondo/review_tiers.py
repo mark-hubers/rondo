@@ -16,6 +16,8 @@ import os
 import tomllib
 from pathlib import Path
 
+from rondo.model_registry import tier_model
+
 logger = logging.getLogger(__name__)
 
 # -- ai-review PROVIDERS keys → [providers.<toml>] section names
@@ -72,9 +74,9 @@ def merge_ai_review_tiers(builtin: dict[str, dict[str, str]]) -> dict[str, dict[
                 continue
             if pcfg.get("enabled") is False:
                 continue
-            val = pcfg.get(field)
-            if isinstance(val, str) and val.strip():
-                merged[tier_name][ai_key] = val.strip()
+            val = tier_model(pcfg, field)  # -- req 325: blank tier falls back up
+            if val:
+                merged[tier_name][ai_key] = val
 
     return merged
 

@@ -318,12 +318,12 @@
       "models": [
         "gemini-flash-latest",
         "gemini-pro-latest",
-        "gemini-2.0-flash"
+        "gemini-flash-lite-latest"
       ],
       "tiers": {
         "high": "gemini-pro-latest",
         "default": "gemini-flash-latest",
-        "low": "gemini-2.0-flash"
+        "low": "gemini-flash-lite-latest"
       },
       "auth": "GEMINI_API_KEY env var or ~/.rondo/config.toml",
       "routing": "Use 'gemini:' prefix",
@@ -337,21 +337,19 @@
       "name": "openai",
       "description": "OpenAI via Chat Completions API",
       "models": [
-        "gpt-5.5",
-        "gpt-4o",
-        "gpt-5.4-nano",
-        "o1",
-        "o3-mini"
+        "gpt-5.6-sol",
+        "gpt-5.6-terra",
+        "gpt-5.6-luna"
       ],
       "tiers": {
-        "high": "gpt-5.5",
-        "default": "gpt-4o",
-        "low": "gpt-5.4-nano"
+        "high": "gpt-5.6-sol",
+        "default": "gpt-5.6-terra",
+        "low": "gpt-5.6-luna"
       },
       "auth": "OPENAI_API_KEY env var or ~/.rondo/config.toml",
       "routing": "Use 'openai:' prefix",
       "examples": [
-        "model='openai:gpt-5.5'",
+        "model='openai:gpt-5.6-terra'",
         "model='openai:high'"
       ]
     },
@@ -359,18 +357,18 @@
       "name": "grok",
       "description": "xAI Grok via Chat Completions-compatible API",
       "models": [
-        "grok-4.3",
-        "grok-4.3"
+        "grok-4.7"
       ],
       "tiers": {
-        "high": "grok-4.3",
-        "default": "grok-4.3",
-        "low": "grok-4.3"
+        "high": "grok-4.7",
+        "default": "grok-4.7",
+        "low": "grok-4.7"
       },
+      "tier_note": "xAI serves one text tier. Config sets only best_model; low and default fall back UP to it (REQ-109 req 325).",
       "auth": "XAI_API_KEY env var or ~/.rondo/config.toml",
       "routing": "Use 'grok:' prefix",
       "examples": [
-        "model='grok:grok-4.3'",
+        "model='grok:grok-4.7'",
         "model='grok:high'"
       ]
     },
@@ -378,19 +376,20 @@
       "name": "mistral",
       "description": "Mistral AI via Chat Completions-compatible API",
       "models": [
-        "mistral-large-latest",
+        "mistral-medium-2604",
+        "mistral-medium-latest",
         "mistral-small-latest",
         "codestral-latest"
       ],
       "tiers": {
-        "high": "mistral-large-latest",
-        "default": "mistral-small-latest",
+        "high": "mistral-medium-2604",
+        "default": "mistral-medium-latest",
         "low": "mistral-small-latest"
       },
       "auth": "MISTRAL_API_KEY env var or ~/.rondo/config.toml",
       "routing": "Use 'mistral:' prefix",
       "examples": [
-        "model='mistral:large'",
+        "model='mistral:mistral-medium-2604'",
         "model='mistral:high'"
       ]
     },
@@ -398,19 +397,19 @@
       "name": "anthropic",
       "description": "Anthropic API directly (not Claude Code subprocess) \u2014 for API key billing, cost caps",
       "models": [
-        "claude-sonnet-4-6",
-        "claude-opus-4-6",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
         "claude-haiku-4-5-20251001"
       ],
       "tiers": {
-        "high": "claude-opus-4-6",
-        "default": "claude-sonnet-4-6",
+        "high": "claude-opus-5-5",
+        "default": "claude-sonnet-5-5",
         "low": "claude-haiku-4-5-20251001"
       },
       "auth": "ANTHROPIC_API_KEY env var or ~/.rondo/config.toml",
       "routing": "Use 'anthropic:' prefix (distinct from default 'claude' subprocess path)",
       "examples": [
-        "model='anthropic:claude-sonnet-4-6'",
+        "model='anthropic:claude-sonnet-5-5'",
         "model='anthropic:high'"
       ]
     },
@@ -535,8 +534,8 @@
         "mistral",
         "anthropic"
       ],
-      "routing": "Use provider:model syntax \u2014 'gemini:gemini-flash-latest', 'grok:grok-4.3', 'mistral:large'; OpenAI optional",
-      "tiers": "provider:high \u2192 best_model, provider:default \u2192 default_model, provider:low \u2192 cheap_model (from config)",
+      "routing": "Use provider:model syntax \u2014 'gemini:gemini-flash-latest', 'grok:grok-4.7', 'mistral:high'; OpenAI optional",
+      "tiers": "provider:high \u2192 best_model, provider:default \u2192 default_model, provider:low \u2192 cheap_model (from config). A blank tier falls back UP: low \u2192 default \u2192 high (REQ-109 req 325)",
       "fallback": "If primary provider is down, auto-routes to fallback= from config.toml",
       "multi_provider": "rondo_cloud() dispatches sequentially to N providers; default trio preference Gemini + Grok (+ Mistral for security)",
       "check": "rondo providers \u2014 show all configured providers with health status + latency"
@@ -891,7 +890,7 @@
     "model_parameter": "Do NOT specify model= unless you need a DIFFERENT model than your current session. Omitting model= uses your current session model with zero overhead. Specifying a different model spawns a new process (slower).",
     "dry_run": "Always use dry_run=True first to preview what will be dispatched.",
     "local_models": "For cheap/fast tasks (review, classify, scan), use local Ollama models (e.g. model='llama3.1:8b') \u2014 $0 cost, ~2 seconds.",
-    "cloud_providers": "Prefer Gemini + Grok + Mistral (core trio). Syntax: 'gemini:gemini-flash-latest', 'grok:grok-4.3', 'mistral:large' or tier 'mistral:high'. OpenAI is optional, not a default. Keys: ~/.rondo/config.toml or env.",
+    "cloud_providers": "Prefer Gemini + Grok + Mistral (core trio). Syntax: 'gemini:gemini-flash-latest', 'grok:grok-4.7', or a tier like 'mistral:high'. OpenAI is optional, not a default. Keys: ~/.rondo/config.toml or env.",
     "multi_provider": "Default multi-review pairs: Gemini + Grok (mid); security adds Mistral; reasoning uses Gemini 2.5 Pro + Mistral Large. rondo_cloud() and rondo_multi_review() run providers sequentially. Override with [routing.multi_review] in config.",
     "health_fallback": "Providers with health checks auto-fallback when down. Configure fallback= in [providers.<name>] section of config.toml. Check status with: rondo providers"
   },

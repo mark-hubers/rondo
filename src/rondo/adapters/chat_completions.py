@@ -58,10 +58,23 @@ _COST_TABLE: dict[str, tuple[float, float]] = {
     "gemini-2.5-flash": (0.15, 0.60),
     "gemini-2.5-flash-lite": (0.01, 0.04),
     # -- Anthropic (RONDO-214 C-1: was hardcoded 0.0 in anthropic_api.py)
+    # -- 2026-10-05: Anthropic rows checked against the claude-api skill model
+    # -- table (cached 2026-09-25); haiku and opus-4-6 were out of date.
     "claude-fable-5": (10.00, 50.00),  # -- flagship: 2x Opus 4.8 rate
-    "claude-opus-4-6": (15.00, 75.00),
+    "claude-fable-5-1": (10.00, 50.00),
+    "claude-opus-5-5": (4.00, 20.00),
+    "claude-sonnet-5-5": (2.00, 10.00),
+    "claude-opus-4-6": (5.00, 25.00),
     "claude-sonnet-4-6": (3.00, 15.00),
-    "claude-haiku-4-5": (0.80, 4.00),
+    "claude-haiku-4-5": (1.00, 5.00),
+    "claude-haiku-4-5-20251001": (1.00, 5.00),  # -- the dated ID the config routes
+    # -- OpenAI 5.6: from ~/.rondo/config.toml tier comments (cut 2026-07-30).
+    # -- sol is a PROMOTIONAL rate stated only through 2026-11-21; re-check then.
+    "gpt-5.6-luna": (0.20, 1.20),
+    "gpt-5.6-terra": (2.00, 12.00),
+    "gpt-5.6-sol": (4.00, 20.00),
+    # -- grok-4.7 and the gemini-*-latest aliases: no cited price yet, so they
+    # -- take _DEFAULT_COST below (UNVERIFIED, 2026-10-05).
 }
 # -- Conservative default for unknown models (avoids silent zero-cost)
 _DEFAULT_COST = (1.00, 3.00)

@@ -190,10 +190,10 @@ def section_multi_provider_fanout() -> str:
     prompt = 'Return JSON only: {"provider":"<name>","benefit":"one-line"}'
     models = [
         "gemini:gemini-flash-latest",
-        "grok:grok-4.3",
-        "mistral:mistral-large-latest",
-        "openai:gpt-5.4-nano",
-        "anthropic:claude-sonnet-4-6",
+        "grok:grok-4.7",
+        "mistral:mistral-medium-2604",
+        "openai:gpt-5.6-luna",
+        "anthropic:claude-sonnet-5-5",
     ]
     passed = 0
     skipped = 0

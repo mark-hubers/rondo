@@ -30,6 +30,7 @@ from rondo.adapters.chat_completions import (
 from rondo.adapters.gemini import GeminiAdapter
 from rondo.adapters.ollama import OllamaAdapter
 from rondo.engine import TaskResult
+from rondo.model_registry import tier_model
 from rondo.provider_base import ProviderAdapter
 
 # -- noqa to keep ProviderAdapter visible to "from rondo.providers import ProviderAdapter"
@@ -72,15 +73,16 @@ def claude_shorthand_to_anthropic_api_id(shorthand: str) -> str:
     they cannot execute inline/agent host plans, so dispatch falls back to
     the HTTP adapter (anthropic:...) with a concrete API model name.
     """
+    # -- 2026-10-05: current generation, each live-canaried that day.
     mapping = {
-        "sonnet": "claude-sonnet-4-6",
+        "sonnet": "claude-sonnet-5-5",
         "haiku": "claude-haiku-4-5",
-        "opus": "claude-opus-4-6",
-        "fable": "claude-fable-5",
-        "sonnet[1m]": "claude-sonnet-4-6",
-        "opus[1m]": "claude-opus-4-6",
+        "opus": "claude-opus-5-5",
+        "fable": "claude-fable-5-1",
+        "sonnet[1m]": "claude-sonnet-5-5",
+        "opus[1m]": "claude-opus-5-5",
     }
-    return mapping.get(shorthand, "claude-sonnet-4-6")
+    return mapping.get(shorthand, "claude-sonnet-5-5")
 
 
 def is_legacy_ollama_model(model: str) -> bool:
@@ -148,7 +150,8 @@ def resolve_tier(provider: str, tier: str) -> str:
     provider_cfg = _providers_config.get(provider, {})
     config_key = _TIER_MAP.get(tier, "")
     if config_key:
-        return provider_cfg.get(config_key, "")
+        # -- req 325: a blank tier falls back to the next tier up.
+        return tier_model(provider_cfg, config_key)
     return ""
 
 
@@ -194,7 +197,7 @@ def parse_model(model: str) -> tuple[str, str]:
                     return prefix, resolved
                 # -- Tier not configured — fall through with tier as model name
                 logger.warning("Tier '%s' not configured for provider '%s'", model_part, prefix)
-            # -- RONDO-253: anthropic:sonnet → anthropic:claude-sonnet-4-6
+            # -- RONDO-253: anthropic:sonnet → anthropic:claude-sonnet-5-5
             if prefix == "anthropic" and model_part in _CLAUDE_MODELS:
                 return prefix, claude_shorthand_to_anthropic_api_id(model_part)
             return prefix, model_part
@@ -274,34 +277,37 @@ def get_provider(model: str) -> ProviderAdapter | None:  # pylint: disable=too-m
 # -- Default model map (used when no TOML config overrides)
 # -- REQ-109 D9: cloud-first — Gemini mid-tier (flash) for daily work; Mistral for security (contrarian).
 # -- OpenAI is not a default here; override [routing.task_models] if you want it.
+# -- 2026-10-05: exact IDs, not tier words — a no-config install has no tiers
+# -- to resolve. gemini-*-latest aliases track new releases on their own;
+# -- grok-3 and mistral-large-latest were retired upstream.
 _DEFAULT_TASK_MODELS: dict[str, str] = {
-    "code-review": "gemini:gemini-2.5-flash",
-    "code-fix": "gemini:gemini-2.5-flash",
-    "code-generate": "gemini:gemini-2.5-flash",
-    "reasoning": "gemini:gemini-2.5-flash",
-    "math": "gemini:gemini-2.5-flash",
-    "logic": "gemini:gemini-2.5-flash",
+    "code-review": "gemini:gemini-flash-latest",
+    "code-fix": "gemini:gemini-flash-latest",
+    "code-generate": "gemini:gemini-flash-latest",
+    "reasoning": "gemini:gemini-flash-latest",
+    "math": "gemini:gemini-flash-latest",
+    "logic": "gemini:gemini-flash-latest",
     "classify": "llama3.1:8b",
     "scan": "llama3.1:8b",
     "filter": "llama3.1:8b",
-    "structured-json": "gemini:gemini-2.5-flash",
-    "extract": "gemini:gemini-2.5-flash",
-    "summarize": "gemini:gemini-2.5-flash",
-    "general": "gemini:gemini-2.5-flash",
-    "research": "gemini:gemini-2.5-flash",
-    "analysis": "gemini:gemini-2.5-flash",
-    "security": "mistral:mistral-large-latest",
+    "structured-json": "gemini:gemini-flash-latest",
+    "extract": "gemini:gemini-flash-latest",
+    "summarize": "gemini:gemini-flash-latest",
+    "general": "gemini:gemini-flash-latest",
+    "research": "gemini:gemini-flash-latest",
+    "analysis": "gemini:gemini-flash-latest",
+    "security": "mistral:mistral-medium-2604",
 }
 
 # -- REQ-109 reqs 021-023: multi-provider defaults — Gemini + Grok + Mistral (no OpenAI in defaults).
 # -- Single-model tasks are "mid" (flash); use provider:high / rondo_cloud tier=high for Opus-like depth.
 _DEFAULT_MULTI_REVIEW: dict[str, list[str]] = {
-    "code-review": ["gemini:gemini-2.5-flash", "grok:grok-3"],
-    "security": ["gemini:gemini-2.5-flash", "grok:grok-3", "mistral:mistral-large-latest"],
-    "analysis": ["gemini:gemini-2.5-flash", "grok:grok-3"],
-    "research": ["gemini:gemini-2.5-flash", "grok:grok-3"],
-    # -- Deep cognitive pair — gemini-2.5-pro ≈ doc shorthand "gemini:pro"; mistral large = third-body perspective
-    "reasoning": ["gemini:gemini-2.5-pro", "mistral:mistral-large-latest"],
+    "code-review": ["gemini:gemini-flash-latest", "grok:grok-4.7"],
+    "security": ["gemini:gemini-flash-latest", "grok:grok-4.7", "mistral:mistral-medium-2604"],
+    "analysis": ["gemini:gemini-flash-latest", "grok:grok-4.7"],
+    "research": ["gemini:gemini-flash-latest", "grok:grok-4.7"],
+    # -- Deep cognitive pair — gemini pro + mistral's top served model as the third-body perspective
+    "reasoning": ["gemini:gemini-pro-latest", "mistral:mistral-medium-2604"],
 }
 
 # -- Config-loaded multi-review overrides

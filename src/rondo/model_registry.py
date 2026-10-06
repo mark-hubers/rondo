@@ -34,6 +34,25 @@ logger = logging.getLogger(__name__)
 DEFAULT_CACHE_PATH = "~/.rondo/models-cache.json"
 TIER_KEYS = ("cheap_model", "default_model", "best_model")
 
+
+def tier_model(cfg: dict[str, Any], tier_key: str) -> str:
+    """Return the model for `tier_key`, falling back to the next tier UP — REQ-109 req 325.
+
+    low -> mid -> high. Only when nothing is set above does it fall back down,
+    so a configured provider never sends a tier word as a model name.
+    Blank or whitespace values count as missing. Unknown key -> "".
+    """
+    if tier_key not in TIER_KEYS:
+        return ""
+    idx = TIER_KEYS.index(tier_key)
+    order = TIER_KEYS[idx:] + tuple(reversed(TIER_KEYS[:idx]))
+    for key in order:
+        model = str(cfg.get(key) or "").strip()
+        if model:
+            return model
+    return ""
+
+
 # -- provider name → (models endpoint, auth style). Gemini uses key-in-URL.
 _ENDPOINTS: dict[str, tuple[str, str]] = {
     "openai": ("https://api.openai.com/v1/models", "bearer"),

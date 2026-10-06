@@ -38,6 +38,8 @@ from rondo.providers import (
     get_ollama_adapter,
     load_task_models,
     recommend_review_providers,
+    resolve_tier,
+    tier_model,
 )
 from rondo.schedule import generate_plist
 from rondo.spool import SpoolConfig, SpoolManager
@@ -271,6 +273,23 @@ def rondo_cost(days: int = 30) -> str:
 # -- ──────────────────────────────────────────────────────────────
 
 
+def _cloud_provider_entry(name: str, key_env: str) -> dict:
+    """One cloud provider row for rondo_models, with tiers as config resolves them.
+
+    2026-10-05: was a hardcoded list that still showed retired grok-3 and
+    gemini-2.0 months after config moved on. Now it reports what a dispatch
+    to provider:tier would actually send (REQ-109 req 325 fallback included).
+    """
+    tiers = {tier: resolve_tier(name, tier) for tier in ("high", "default", "low")}
+    return {
+        "name": name,
+        "models": sorted({m for m in tiers.values() if m}),
+        "tiers": tiers,
+        "routing": f"{name}:<model|tier>",
+        "cost": key_env,
+    }
+
+
 def rondo_models() -> str:
     """List available models with providers, tiers, and task recommendations.
 
@@ -284,41 +303,11 @@ def rondo_models() -> str:
             "routing": "Default (no prefix needed)",
             "cost": "Max plan or API key",
         },
-        {
-            "name": "gemini",
-            "models": ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
-            "tiers": {"high": "gemini-2.5-pro", "default": "gemini-2.5-flash", "low": "gemini-2.0-flash"},
-            "routing": "gemini:<model|tier>",
-            "cost": "GEMINI_API_KEY",
-        },
-        {
-            "name": "openai",
-            "models": ["gpt-4.1", "gpt-4o", "gpt-4o-mini", "o1", "o3-mini"],
-            "tiers": {"high": "gpt-4.1", "default": "gpt-4o", "low": "gpt-4o-mini"},
-            "routing": "openai:<model|tier>",
-            "cost": "OPENAI_API_KEY",
-        },
-        {
-            "name": "grok",
-            "models": ["grok-3", "grok-3-mini"],
-            "tiers": {"high": "grok-3", "default": "grok-3", "low": "grok-3-mini"},
-            "routing": "grok:<model|tier>",
-            "cost": "XAI_API_KEY",
-        },
-        {
-            "name": "mistral",
-            "models": ["mistral-large-latest", "mistral-small-latest", "codestral-latest"],
-            "tiers": {"high": "mistral-large-latest", "default": "mistral-small-latest", "low": "mistral-small-latest"},
-            "routing": "mistral:<model|tier>",
-            "cost": "MISTRAL_API_KEY",
-        },
-        {
-            "name": "anthropic",
-            "models": ["claude-fable-5", "claude-sonnet-4-6", "claude-opus-4-6", "claude-haiku-4-5-20251001"],
-            "tiers": {"high": "claude-opus-4-6", "default": "claude-sonnet-4-6", "low": "claude-haiku-4-5-20251001"},
-            "routing": "anthropic:<model|tier>",
-            "cost": "ANTHROPIC_API_KEY",
-        },
+        _cloud_provider_entry("gemini", "GEMINI_API_KEY"),
+        _cloud_provider_entry("openai", "OPENAI_API_KEY"),
+        _cloud_provider_entry("grok", "XAI_API_KEY"),
+        _cloud_provider_entry("mistral", "MISTRAL_API_KEY"),
+        _cloud_provider_entry("anthropic", "ANTHROPIC_API_KEY"),
         {
             "name": "ollama",
             "models": get_ollama_adapter().models() or ["(none — run: ollama pull llama3.1:8b)"],
@@ -628,7 +617,7 @@ def rondo_cloud(
     provider_models = []
     for name in selected:
         pcfg = providers_cfg.get(name, {})
-        model = pcfg.get(tier_key, pcfg.get("default_model", ""))
+        model = tier_model(pcfg, tier_key)  # -- req 325: blank tier falls back up
         if model:
             provider_models.append(f"{name}:{model}")
         else:

@@ -65,10 +65,12 @@ Allowed task statuses:
 Top-level dispatch `status` MUST be derived deterministically from task statuses:
 
 1. pending only -> `running`
-2. done/skipped only -> `done`
-3. any partial and no error/blocked -> `partial`
-4. any mix containing partial or done with error/blocked -> `partial`
-5. error/blocked only -> `error`
+2. pending mixed with any done/skipped/partial/error/blocked -> `partial` (the round may have stopped with tasks never run; decided 2026-10-02)
+3. done/skipped only -> `done`
+4. any partial and no error/blocked -> `partial`
+5. any mix containing partial or done with error/blocked -> `partial`
+6. error/blocked only -> `error`
+7. no recognized status (empty task list, or only unknown statuses) -> `error` (zero outcomes is not success; decided 2026-10-02)
 
 Implication: a response with a task `status="partial"` and non-empty output MUST NOT report top-level `status="error"` unless all tasks are hard failures.
 

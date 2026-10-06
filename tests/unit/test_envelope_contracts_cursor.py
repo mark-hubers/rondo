@@ -57,10 +57,12 @@ class TestDeriveTopLevelStatus:
             # -- pending ALONE is the only "running" shape.
             (["pending"], "running"),
             (["pending", "pending"], "running"),
-            # -- pending mixed with anything else does NOT stay running.
-            (["pending", "done"], "done"),
+            # -- pending mixed with any outcome -> partial (REQ-112 §4 rule 2,
+            # -- decided 2026-10-02). Not running: the round may have stopped.
+            (["pending", "done"], "partial"),
             (["pending", "partial"], "partial"),
-            (["pending", "error"], "error"),
+            (["pending", "error"], "partial"),
+            (["pending", "blocked", "skipped"], "partial"),
             # -- all terminal-success -> done.
             (["done"], "done"),
             (["done", "done"], "done"),
@@ -77,8 +79,8 @@ class TestDeriveTopLevelStatus:
             (["error"], "error"),
             (["blocked"], "error"),
             (["error", "blocked"], "error"),
-            # -- empty list pins the all-zero-counts path -> done.
-            ([], "done"),
+            # -- no recognized outcome is not success -> error (REQ-112 §4 rule 7).
+            ([], "error"),
         ],
     )
     def test_status_ladder(self, statuses: list[str], expected: str) -> None:
@@ -100,10 +102,17 @@ class TestDeriveTopLevelStatus:
         """Error mixed with a success degrades to 'partial', never 'error'."""
         assert derive_top_level_status([_task("error"), _task("done")]) == "partial"
 
-    def test_unknown_statuses_count_nowhere_so_empty_is_done(self) -> None:
-        """Tasks with unrecognized statuses contribute no counts -> 'done'."""
-        # -- mirrors the all-zero-counts fall-through used by an empty list.
-        assert derive_top_level_status([_task("weird"), _task("")]) == "done"
+    def test_unknown_statuses_count_nowhere_so_result_is_error(self) -> None:
+        """Tasks with unrecognized statuses contribute no counts -> 'error'."""
+        # -- same all-zero-counts path as an empty list; zero outcomes is not done.
+        assert derive_top_level_status([_task("weird"), _task("")]) == "error"
+
+    def test_blank_status_no_tasks_becomes_error_envelope(self) -> None:
+        """A payload with no status and no tasks normalizes to a full error envelope."""
+        out = normalize_envelope({"tasks": []})
+        assert out["status"] == "error"
+        assert out["error_code"] == "ERR_DISPATCH_EXCEPTION"
+        assert out["error_message"] == "Dispatch failed (ERR_DISPATCH_EXCEPTION)"
 
 
 # -- ──────────────────────────────────────────────────────────────
@@ -313,6 +322,20 @@ class TestNumericFields:
         """An absent dry_run defaults to False."""
         out = normalize_envelope({})
         assert out["dry_run"] is False
+
+    @pytest.mark.parametrize("field", ["done_count", "error_count", "partial_count", "pending_count"])
+    def test_none_count_falls_back_to_derived(self, field: str) -> None:
+        """An explicit None count is treated as absent and derived from tasks."""
+        # -- int(None) raised TypeError here (cross-vendor review, 2026-10-02).
+        tasks = [_task("done"), _task("error"), _task("partial"), _task("pending")]
+        out = normalize_envelope({field: None, "tasks": tasks})
+        assert out[field] == 1
+
+    def test_explicit_zero_count_is_kept(self) -> None:
+        """A real 0 count is kept, not replaced by the derived value."""
+        # -- pins `is None` over `or`: `0 or derived` would wrongly give 1.
+        out = normalize_envelope({"done_count": 0, "tasks": [_task("done")]})
+        assert out["done_count"] == 0
 
 
 # -- ──────────────────────────────────────────────────────────────

@@ -42,7 +42,9 @@ def _compute_counts(data: dict[str, Any], tasks: list[Any]) -> None:
     """Populate count fields with defaults derived from task statuses."""
     counts = compute_task_counts(tasks)
     for key, value in counts.items():
-        data[key] = int(data.get(key, value))
+        given = data.get(key)
+        # -- None means absent; a real 0 must stay 0, so no `or` here.
+        data[key] = value if given is None else int(given)
 
 
 def _normalize_status(data: dict[str, Any], tasks: list[Any]) -> None:
@@ -152,15 +154,15 @@ def derive_top_level_status(tasks: list[Any]) -> str:
     has_partial = counts["partial_count"] > 0
     has_error = counts["error_count"] > 0
 
-    if has_pending and not (has_done or has_partial or has_error):
-        return "running"
-    if not (has_partial or has_error):
-        return "done"
-    if has_partial and not has_error:
+    if not (has_done or has_partial or has_error):
+        # -- pending only is still running; nothing recognized (empty/unknown) is not success.
+        return "running" if has_pending else "error"
+    if has_pending or has_partial:
+        # -- pending beside an outcome: the round may have stopped with tasks never run.
         return "partial"
-    if has_done or has_partial:
-        return "partial"
-    return "error"
+    if has_error:
+        return "partial" if has_done else "error"
+    return "done"
 
 
 def normalize_envelope(payload: dict[str, Any]) -> dict[str, Any]:

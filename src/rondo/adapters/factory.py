@@ -38,7 +38,7 @@ def get_adapter(provider: str, model: str = "") -> ProviderAdapter | None:  # py
     Returns None if no key available or unknown provider.
 
     Args:
-        provider: Provider name (gemini, openai, grok, mistral, anthropic, local).
+        provider: Provider name (gemini, openai, grok, mistral, anthropic, local, copilot).
         model: Default model for the adapter.
 
     Returns:
@@ -50,6 +50,12 @@ def get_adapter(provider: str, model: str = "") -> ProviderAdapter | None:  # py
         from rondo.adapters.ollama import OllamaAdapter  # pylint: disable=import-outside-toplevel
 
         return OllamaAdapter()
+
+    # -- REQ-109 req 326: a CLI provider. No key exists, so none is looked up.
+    if provider == "copilot":
+        from rondo.adapters.copilot import build_copilot_adapter  # pylint: disable=import-outside-toplevel
+
+        return build_copilot_adapter()
 
     key = load_api_key(provider)
     if not key:

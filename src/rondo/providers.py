@@ -27,6 +27,7 @@ from rondo.adapters.chat_completions import (
     ChatCompletionsAdapter,
     compute_cost_usd,  # noqa: F401  -- RONDO-394 re-export: single pricing truth for mcp layers (layering lock keeps adapters edge here)
 )
+from rondo.adapters.copilot import build_copilot_adapter
 from rondo.adapters.gemini import GeminiAdapter
 from rondo.adapters.ollama import OllamaAdapter
 from rondo.engine import TaskResult
@@ -167,6 +168,15 @@ def get_ollama_adapter() -> ProviderAdapter:
     return _ollama_adapter
 
 
+def get_copilot_adapter() -> ProviderAdapter:
+    """Public accessor for a CopilotAdapter — REQ-109 req 334.
+
+    Not a singleton: the adapter holds only the wrapper command name, and
+    building it fresh means a changed `[providers.copilot] command` is seen.
+    """
+    return build_copilot_adapter()
+
+
 def parse_model(model: str) -> tuple[str, str]:
     """Parse provider:model format with tier resolution — REQ-100 req 409, REQ-109 reqs 041-045.
 
@@ -187,9 +197,13 @@ def parse_model(model: str) -> tuple[str, str]:
         return "", ""
     # -- Check for provider prefix (local:model, gemini:model, etc.)
     # -- Split on first : when preceded by a known provider name
-    for prefix in ("local", "gemini", "openai", "anthropic", "grok", "mistral"):
+    for prefix in ("local", "gemini", "openai", "anthropic", "grok", "mistral", "copilot"):
         if model.startswith(f"{prefix}:"):
             model_part = model[len(prefix) + 1 :]
+            # -- REQ-109 req 327: Copilot tier words are NOT resolved here. They
+            # -- pass through to the wrapper, which owns the model list.
+            if prefix == "copilot":
+                return prefix, model_part
             # -- REQ-109 req 042: check if model_part is a tier name
             if model_part in _TIER_NAMES:
                 resolved = resolve_tier(prefix, model_part)
@@ -249,6 +263,8 @@ def get_provider(model: str) -> ProviderAdapter | None:  # pylint: disable=too-m
     provider_name, model_name = parse_model(model)
     if provider_name == "local":
         return get_ollama_adapter()
+    if provider_name == "copilot":
+        return get_copilot_adapter()
     if provider_name in ("openai", "grok", "mistral"):
         return _get_chat_completions_adapter(provider_name, model_name)
     if provider_name == "gemini":

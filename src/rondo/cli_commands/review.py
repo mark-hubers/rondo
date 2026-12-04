@@ -86,7 +86,16 @@ def _resolve_review_providers(providers_arg: str, tier: str) -> list[str]:
         cfg = _providers_config.get(name, {})
         model = cfg.get(tier_key, "")
         result.append(f"{name}:{model}" if model else name)
-    return result
+
+    # -- REQ-109 req 334: a bare `copilot` must carry the tier that was asked
+    # -- for. Left bare, rondo_multi_review gives it its own default, high.
+    import json as _json  # pylint: disable=import-outside-toplevel
+
+    # -- From mcp_server, not mcp_compose: the import-layer rule for this module.
+    from rondo.mcp_server import pin_copilot_tier  # pylint: disable=import-outside-toplevel
+
+    pinned: list[str] = _json.loads(pin_copilot_tier(_json.dumps(result), tier))
+    return pinned
 
 
 def _get_review_profile_providers() -> list[str]:

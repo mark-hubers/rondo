@@ -98,6 +98,20 @@ def _check_provider_keys() -> DoctorCheck:
         )
     missing: list[str] = []
     present: list[str] = []
+    # -- REQ-109 req 326/333: Copilot is a CLI provider. It has no key to load;
+    # -- what can be missing is its wrapper command. Asking it for a key made
+    # -- doctor report a working provider as broken.
+    if "copilot" in enabled:
+        enabled.remove("copilot")
+        command = str(providers["copilot"].get("command") or "copilot-ask")
+        if shutil.which(command) is None:
+            return DoctorCheck(
+                "provider keys",
+                "FAIL",
+                f"copilot wrapper not found on PATH: {command}",
+                "install the wrapper, or point [providers.copilot] command at it",
+            )
+        present.append("copilot(cli, no key)")
     for name in enabled:
         try:
             key = load_api_key(name)

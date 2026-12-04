@@ -4,9 +4,9 @@
 
 **Product:** Rondo
 **Category:** REQ
-**Created:** 2026-03-20 | **Updated:** 2026-06-03 | **Status:** BUILT (verified 2026-06-14, RONDO-432)
+**Created:** 2026-03-20 | **Updated:** 2026-12-03 | **Status:** BUILT (verified 2026-06-14, RONDO-432); reqs 326-334 BUILT on branch `feature/copilot-provider`, not merged
 **Classification:** open
-**Version:** 2.1
+**Version:** 2.2
 **Owner:** Mark G. Hubers
 **Reviewed:** not-yet
 **Depends on:** Rondo-REQ-100 (Core), Rondo-REQ-103 (Preflight), CORE-ADR-001 (Service Architecture), CORE-IFS-001 (Integration Contract), Rondo-REQ-110, Rondo-IFS-101, Rondo-IFS-102, CORE-STD-008
@@ -261,6 +261,22 @@ Multi-AI spec review (`ai-review --tier best|standard|fast`) uses the **same** t
 | 214 | **Streaming is the TRUE fix** (elevates Q1): non-streaming requests make 'thinking hard' and 'hung' INDISTINGUISHABLE (zero bytes until completion). Adapters SHOULD move long/thinking dispatches to streaming, where hang detection = 'no event for watchdog_sec' (the STD-108 watchdog idiom) and arbitrary thinking time is safe. Until then reqs 210-213 are the mitigation, not the solution. | SHOULD | Streaming spike |
 | 215 | Mid-stream DISCONNECT must never lose accumulated content: when the SSE connection dies after partial deltas (real incident 2026-06-05: max-effort stream died at ~1802s — a ~30-min connection ceiling is suspected), the consumer SHALL return everything accumulated with `stop_reason="disconnected"` + the disconnect error, and dispatch SHALL classify ERR_STREAM_DISCONNECT (transient, retryable) with the PARTIAL output preserved in raw_output for forensics/recovery. 30 minutes of generated thinking must never evaporate into a bare exception. | MUST | Disconnect test |
 
+### CLI Provider: GitHub Copilot (2026-12-03)
+
+*Every provider above is an HTTP API paid by an API key. Copilot is different in three ways: it is a command-line program, it has no key Rondo can hold, and the seat is usually paid by someone other than the person running Rondo. This section adds it as a provider without bending the HTTP rules to fit. Driver: the maintainer runs cross-vendor review on work code through a Copilot wrapper by hand, and wants `rondo_multi_review` to reach the same models.*
+
+| ID | Requirement | Priority | Verified By |
+|----|-------------|----------|-------------|
+| 326 | `CopilotAdapter` in `adapters/copilot.py` SHALL implement `ProviderAdapter` (req 001) and be routed by the prefix `copilot:` (req 032). It runs ONE subprocess per dispatch: a wrapper command, default `copilot-ask`, overridable with `[providers.copilot] command`. It needs no API key and MUST NOT call `load_api_key`. | MUST | `tests/unit/test_copilot_adapter.py` |
+| 327 | **Rondo never names a Copilot model from its own config.** `copilot:high`, `copilot:default`, `copilot:low` and a blank `copilot:` pass the tier to the wrapper as `--tier high`, `--tier mid`, `--tier low` (blank = `mid`). The wrapper owns the model list. Anything else after the prefix is an exact model name and goes to the wrapper as `--model NAME` (req 043). This is a stated exception to req 042, and it keeps req 325's rule: a tier word is never sent as a model name. For the same reason the context-limit pre-check is skipped for `copilot:`: Rondo does not know which model the wrapper will pick, so it has no limit to compare against. Wrapper output is read as UTF-8 with undecodable bytes replaced, never raised. | MUST | Tier pass-through test |
+| 328 | The subprocess MUST run in a new empty directory that is removed afterwards, and MUST receive the prompt as a file, not on Rondo's own command line. Prompt in, text out: the reviewer gets no view of the caller's working directory. | MUST | Working-directory test |
+| 329 | The adapter MUST NOT pass any flag that lets the wrapper edit files, MUST close standard input (the Copilot CLI blocks forever on an open one), and MUST NOT add, change or remove any environment variable. | MUST | Argument + stdin test |
+| 330 | Outcomes map to the shared error codes: wrapper not on PATH → `ERR_PROVIDER_DOWN`; time limit hit → `ERR_TIMEOUT` with the whole process group killed (SIGTERM, a grace period, then SIGKILL sent in every case: the wrapper exiting on SIGTERM does not prove its children did) and the output written so far kept; non-zero exit → `ERR_SUBPROCESS` with the exit code and the tail of its output; exit 0 with no text → `ERR_EMPTY_RESPONSE` (req 070). The circuit breaker is consulted before the run and told the result after it. A Copilot run MUST NOT be auto-retried (req 213: it would double a long run). That includes the serial retry pass in `rondo_multi_review`, which retries `ERR_PROVIDER_DOWN` for the HTTP providers. | MUST | Error-mapping tests, `test_multi_review_never_retries_copilot` |
+| 331 | The time limit follows req 212 COALESCE with the thinking/high default: per-dispatch `read_timeout` → `[timeouts]` config → built-in. As of 2026-12-03 the MCP and CLI dispatch paths call `provider.dispatch` without a `read_timeout`, for every adapter, so in practice the limit comes from `[timeouts]` or the built-in. A caller's `timeout_sec` does not bound a provider run. | MUST | Timeout test |
+| 332 | A finished dispatch returns `cost_usd = 0.0` and `auth_mode = "cli"`. The zero means "no charge Rondo can see", not "free": the seat has its own request quota, which Rondo does not track. | MUST | Result-shape test |
+| 333 | `health()` is true when the wrapper command resolves on PATH. It MUST NOT call a model. `models()` returns the three tier words. | MUST | Health test |
+| 334 | `copilot` MUST be accepted everywhere a provider name is: `parse_model`, `get_provider`, `get_adapter`, bare names in `rondo_multi_review` / `rondo_cloud` / `rondo_review_file` (bare `copilot` at tier T → `copilot:T`; a caller that holds the tier MUST pin it before handing the list on, because `rondo_multi_review`'s own default is high), and the `rondo_models` listing. A model string that still carries the `copilot:` prefix when it reaches the adapter is unwrapped there, so a blank `copilot:` is the default tier and never a model name. | MUST | Routing tests |
+
 
 ### Affinity Tracking (learn which model is best)
 
@@ -399,6 +415,9 @@ best_model = "claude-opus-4-8"               ## thinking-default — adapter str
 thinking_models = ["claude-opus-4-8", "claude-*-4-8"]   ## models that use adaptive thinking (req 200)
 budget_monthly_usd = 100.00
 trust = "trusted"
+
+[providers.copilot]                          ## CLI provider, reqs 326-334. No key, no model names
+command = "copilot-ask"                      ## the wrapper to run; this is the default (req 326)
 
 [auth]
 backend = "auto"                             ## env → keychain → 1password (REQ-109 req 037)
@@ -931,6 +950,7 @@ $ rondo providers --scores
 
 | Version | Date | What Changed |
 |---------|------|-------------|
+| 2.2 | 2026-12-03 | **Reqs 326-334: GitHub Copilot as a CLI provider.** First adapter that runs a subprocess instead of an HTTP call. Tier words pass through to the wrapper, so Rondo holds no Copilot model names. Runs in an empty directory, read-only, never retried. Measured the same day on Copilot CLI 1.0.120. Two other vendors' models reviewed the change over two rounds; each finding was reproduced as a failing test before its fix (tier dropped by three callers, a child that ignores SIGTERM, Ctrl+C, a retry, a keyless provider in `rondo doctor`, the context pre-check, non-UTF-8 output, a real call inside the build). |
 | 2.0 | 2026-06-05 | **Reqs 210-214: thinking output headroom** — adaptive thinking consumes max_tokens; max-effort + long task + 8K cap = empty body. Floor 32K for thinking models. Found by the FIRST real experiment-matrix run. |
 | 1.9 | 2026-06-05 | **Req 209: ChatCompletions reasoning-class payload (gpt-5*/o*-series): max_completion_tokens, no temperature.** Live gpt-5.5 canary 400'd with explicit body via STD-108 011 capture. |
 | 1.8 | 2026-06-03 | **Thinking-model adapters + effort control (Session 102 — Opus 4.8 audit).** Added reqs 200-208: thinking-default model classification (200), strip temperature/top_p/top_k for thinking models (201-202), adaptive thinking shape (203), effort→`output_config.effort` API-path wiring with COALESCE precedence (204-205), anthropic-version verification rule (206), `models()` currency (207), no-silent-provider-drop (208). Updated anthropic config example to `claude-opus-4-8` + `thinking_models`. Driver: real HTTP 400 failure dispatching Opus 4.8 (USH essay-split experiment, 2026-06-03). Evidence: `rondo/research/2026-06-03-rondo-audit/`. Note: prior research finding "Anthropic/Gemini adapters lack retry/breaker" was VERIFIED FALSE against live code (all 3 adapters have `retry_http`+`circuit_breaker`) — not actioned. |

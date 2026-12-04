@@ -16,7 +16,7 @@ from pathlib import Path
 
 META_RE = re.compile(r"^\s*#\s*rondo-meta:\s*(.+?)\s*$")
 MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
-EXPECTED_EXAMPLE_COUNT = 102  # -- REQ-109 req 325: +tier_fallback (blank tier falls back up)
+EXPECTED_EXAMPLE_COUNT = 103  # -- REQ-109 req 326: +copilot_cli_provider (Copilot as a CLI provider)
 
 
 def _collect_example_files(examples_dir: Path) -> list[Path]:

@@ -348,7 +348,14 @@ def resolve_dispatch_engine(
 
     # -- Step 0: RONDO-202 (Finding #227): context limit pre-check
     # -- Check resolved model (strip provider prefix for lookup)
-    if prompt and model:
+    # -- REQ-109 req 327: skipped for copilot. What follows that prefix is a
+    # -- tier WORD, not a model. Looking it up found nothing and applied the
+    # -- default limit for unknown models, which refused prompts every other
+    # -- front door accepts. Rondo does not know which model the wrapper will
+    # -- pick, so it has no limit to check here; the byte cap on the prompt
+    # -- still applies upstream.
+    provider_for_check = parse_model(model)[0] if model else ""
+    if prompt and model and provider_for_check != "copilot":
         _, resolved_model_for_check = parse_model(model)
         check_model = resolved_model_for_check or model
         fits, est_tokens, limit = check_context_limit(check_model, prompt)

@@ -12,6 +12,7 @@ VER-001: Product acceptance / integration test coverage.
 from __future__ import annotations
 
 import importlib.util
+import os
 import shutil
 import sys
 import urllib.error
@@ -96,6 +97,17 @@ class TestAPIExamplesRun:
 
         monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen)
 
+        # -- CLI-provider seam (REQ-109 reqs 326-334): the Copilot adapter
+        # -- starts its wrapper with subprocess.Popen, which neither stub above
+        # -- covers. Without this the build ran the REAL wrapper once per run.
+        from rondo.adapters.copilot import CopilotAdapter
+
+        def _fake_copilot_run(self: object, argv: list[str], workdir: Path, limit: int) -> tuple[int, str, str]:
+            # -- (exit code, stdout, stderr): a finished run with a short answer.
+            return (0, "hermetic-stub answer", "")
+
+        monkeypatch.setattr(CopilotAdapter, "_run", _fake_copilot_run)
+
     @pytest.mark.parametrize(
         "example_file",
         _EXAMPLE_FILES,
@@ -125,6 +137,30 @@ class TestAPIExamplesRun:
                 raise
         finally:
             sys.argv = old_argv
+
+    def test_copilot_example_never_starts_the_wrapper(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The build must not spend a Copilot request (REQ-109 reqs 326-334).
+
+        The Copilot adapter starts its wrapper with subprocess.Popen, which the
+        two older stubs above do not cover. Until this was found by cross-model
+        review (2026-12-03), every build ran the real wrapper once. A harmless
+        stand-in wrapper is put first on PATH here: if it ever runs, it leaves
+        a marker file and this test fails.
+        """
+        marker = tmp_path / "WRAPPER-WAS-STARTED"
+        fake = tmp_path / "copilot-ask"
+        fake.write_text(f'#!/bin/sh\necho ran > "{marker}"\necho stub\n', encoding="utf-8")
+        fake.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}")
+        example = EXAMPLES_API_DIR / "copilot_cli_provider.py"
+        module = _load_example(example)
+        monkeypatch.setattr(sys, "argv", [str(example)])
+        try:
+            module.main()
+        except SystemExit as exc:
+            if exc.code not in (0, 1, None):
+                raise
+        assert not marker.exists()
 
     def test_at_least_7_api_examples(self) -> None:
         """We promised 7+ API examples."""

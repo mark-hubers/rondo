@@ -147,7 +147,7 @@ result_json = rondo_run_file(
 
 It returns a JSON string. Start here: `examples/api/README.md`.
 
-**Full example index:** `examples/INDEX.md` (all 102 examples mapped by
+**Full example index:** `examples/INDEX.md` (all 103 examples mapped by
 mode, provider and use case).
 
 ---
@@ -172,7 +172,7 @@ you, and long answers are streamed with a watchdog, so a model can think for
 many minutes without the call timing out. A provider's error message goes
 into the audit trail with the failure.
 
-**Examples are the docs.** There are 102 real, runnable files under
+**Examples are the docs.** There are 103 real, runnable files under
 `examples/`. `examples/generate_index.py --check` keeps the count honest,
 `examples/verify-examples.sh` smoke-checks them, and the API examples run in
 the test suite (`tests/integration/test_api_examples.py`).

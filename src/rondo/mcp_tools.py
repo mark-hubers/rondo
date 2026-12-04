@@ -32,9 +32,10 @@ from rondo._version import get_version
 from rondo.cli import build_parser
 from rondo.config import DEFAULT_AUDIT_DIR, DEFAULT_SPOOL_DIR, resolve_rondo_dir
 from rondo.history import aggregate_by_model, load_history, query_history
-from rondo.mcp_compose import rondo_multi_review
+from rondo.mcp_compose import pin_copilot_tier, rondo_multi_review
 from rondo.metrics import compute_metrics
 from rondo.providers import (
+    get_copilot_adapter,
     get_ollama_adapter,
     load_task_models,
     recommend_review_providers,
@@ -313,6 +314,15 @@ def rondo_models() -> str:
             "models": get_ollama_adapter().models() or ["(none — run: ollama pull llama3.1:8b)"],
             "routing": "local:<model>",
             "cost": "$0 (local)",
+        },
+        # -- REQ-109 req 334: tiers only. The wrapper owns the model names (req 327).
+        {
+            "name": "copilot",
+            "models": get_copilot_adapter().models(),
+            # -- what a dispatch to copilot:<tier> hands the wrapper
+            "tiers": {"high": "--tier high", "default": "--tier mid", "low": "--tier low"},
+            "routing": "copilot:<tier|model>",
+            "cost": "Copilot seat (its quota is not tracked by Rondo)",
         },
     ]
     # -- REQ-109 reqs 021-023: recommendations include cloud providers + multi-review defaults
@@ -643,7 +653,7 @@ def rondo_cloud(
 
     result_raw = rondo_multi_review(
         prompt=prompt,
-        providers=json.dumps(provider_models),
+        providers=pin_copilot_tier(json.dumps(provider_models), use_tier),  # -- req 334
         dry_run=dry_run,
     )
     result = json.loads(result_raw)

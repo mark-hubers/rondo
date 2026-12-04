@@ -745,6 +745,7 @@ class TestAdapterContract:
             "rondo.adapters.chat_completions",
             "rondo.adapters.gemini",
             "rondo.adapters.anthropic_api",
+            "rondo.adapters.copilot",
         ]
         for mod_name in adapter_modules:
             mod = importlib.import_module(mod_name)
@@ -879,6 +880,7 @@ class TestNoCircularImports:
             "rondo.notify",
             "rondo.ai_help",
             "rondo.adapters.factory",
+            "rondo.adapters.copilot",
             "rondo.adapters.auth",
             "rondo.adapters.health",
             "rondo.mcp_tools",

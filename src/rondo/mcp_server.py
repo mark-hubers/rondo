@@ -21,6 +21,7 @@ from rondo.ai_help import get_ai_help
 # -- RONDO-209 cycle break: import composition tools directly from mcp_compose
 # -- (was previously re-exported through mcp_dispatch which created a cycle).
 from rondo.mcp_compose import (  # noqa: F401
+    pin_copilot_tier,
     rondo_benchmark,
     rondo_chain,
     rondo_explain,

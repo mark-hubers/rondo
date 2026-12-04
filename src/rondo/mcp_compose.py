@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 _MAX_PROMPT_BYTES = 500_000  # -- H-07: max prompt bytes
 _MAX_CHAIN_STEPS = 20  # -- H-08: max chain pipeline steps
 _MAX_BENCHMARK_MODELS = 10  # -- H-09: max benchmark models
-_PROVIDER_PREFIXES = ("local", "gemini", "openai", "anthropic", "grok", "mistral")
+_PROVIDER_PREFIXES = ("local", "gemini", "openai", "anthropic", "grok", "mistral", "copilot")
 
 
 # -- ──────────────────────────────────────────────────────────────
@@ -187,12 +187,41 @@ def rondo_review_file(
             resolved.append(f"{name}:{model}" if model else name)
         providers = json.dumps(resolved)
 
+    providers = pin_copilot_tier(providers, tier)  # -- req 334
     result_json = rondo_multi_review(prompt=prompt, providers=providers, dry_run=dry_run)
     result = json.loads(result_json)
     result["file"] = str(file_path)
     result["file_size"] = len(content)
     result["tier"] = tier
     return json.dumps(result, indent=2)
+
+
+def pin_copilot_tier(providers_json: str, tier: str) -> str:
+    """Rewrite a bare ``copilot`` in a provider list to ``copilot:<tier>`` — REQ-109 req 334.
+
+    For callers that hold a tier and hand a provider list to
+    rondo_multi_review WITHOUT that tier (rondo_cloud, rondo_review_file).
+    The HTTP providers arrive there with a model name already resolved.
+    Copilot has no model names in Rondo's config, so it arrived bare and took
+    multi-review's own default, high: a low-tier request quietly spent a
+    high-tier Copilot request (found by cross-model review, 2026-12-03).
+
+    Only a bare ``copilot`` entry changes. Anything that is not a JSON list
+    comes back untouched, for rondo_multi_review to reject in its own words.
+    """
+    try:
+        names = json.loads(providers_json)
+    except (TypeError, ValueError):
+        return providers_json
+    if not isinstance(names, list):
+        return providers_json
+    pinned = [
+        _resolve_bare_provider_name("copilot", name, tier)
+        if isinstance(name, str) and name.strip().lower() == "copilot"
+        else name
+        for name in names
+    ]
+    return json.dumps(pinned)
 
 
 # -- RONDO-209 #248/#250: which error codes warrant a one-time serial retry
@@ -309,6 +338,11 @@ def _multi_review_serial_retry(
         result = results_map.get(provider, {})
         err_code = result.get("error_code", "")
         if err_code not in retryable_errors:
+            continue
+        # -- REQ-109 req 330: a Copilot run is never retried. Its provider-down
+        # -- is a missing wrapper or an open breaker, not a throttled API, so
+        # -- a second try a moment later cannot help.
+        if provider.split(":", 1)[0].strip().lower() == "copilot":
             continue
         logger.info(
             "Multi-review retry: %s previously failed with %s — retrying serially",
@@ -692,6 +726,36 @@ def _resolve_review_providers(providers_json: str) -> str:
     return json.dumps(resolved)
 
 
+def _resolve_bare_provider_name(lower: str, raw: str, tier: str) -> str:
+    """Turn a bare provider name ("gemini", "copilot") into provider:model for a tier.
+
+    Extracted from _normalize_provider_model for cyclomatic complexity when
+    the copilot branch was added (2026-12-03). Behavior of the other
+    providers is unchanged.
+    """
+    # -- REQ-109 req 327/334: bare "copilot" keeps the tier WORD. The wrapper
+    # -- resolves it; Rondo's config holds no Copilot model names to look up.
+    if lower == "copilot":
+        return f"copilot:{tier if tier in ('high', 'default', 'low') else 'default'}"
+
+    from rondo.providers import (  # pylint: disable=import-outside-toplevel
+        _providers_config,
+        load_providers_config,
+        tier_model,
+    )
+
+    load_providers_config()
+    tier_key_map = {"high": "best_model", "default": "default_model", "low": "cheap_model"}
+    tier_key = tier_key_map.get(tier, "default_model")
+    # -- req 325: blank tier falls back up (was: down to default_model).
+    resolved = tier_model(_providers_config.get(lower, {}), tier_key)
+    if resolved:
+        return f"{lower}:{resolved}"
+    if lower == "local":
+        return "local:qwen2.5:32b"
+    return raw
+
+
 def _normalize_provider_model(provider_model: str, tier: str = "default") -> str:
     """Ensure multi-review provider models are explicit and prefix-stable.
 
@@ -729,22 +793,7 @@ def _normalize_provider_model(provider_model: str, tier: str = "default") -> str
     # -- model-name prefix heuristics, otherwise "gemini" matches "if 'gemini'
     # -- in lower" and mangles into "gemini:gemini" (invalid model → 404).
     if lower in _PROVIDER_PREFIXES:
-        from rondo.providers import (  # pylint: disable=import-outside-toplevel
-            _providers_config,
-            load_providers_config,
-            tier_model,
-        )
-
-        load_providers_config()
-        tier_key_map = {"high": "best_model", "default": "default_model", "low": "cheap_model"}
-        tier_key = tier_key_map.get(tier, "default_model")
-        # -- req 325: blank tier falls back up (was: down to default_model).
-        resolved = tier_model(_providers_config.get(lower, {}), tier_key)
-        if resolved:
-            return f"{lower}:{resolved}"
-        if lower == "local":
-            return "local:qwen2.5:32b"
-        return raw
+        return _resolve_bare_provider_name(lower, raw, tier)
 
     from rondo.providers import is_legacy_ollama_model  # pylint: disable=import-outside-toplevel
 

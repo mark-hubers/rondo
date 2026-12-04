@@ -74,7 +74,9 @@ Rules for every finding:
 - If you found nothing, return the block with an empty "findings" list.
 """
 
-_HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+# -- At most 18 digits per number: a longer run is not a line number, and
+# -- Python refuses to convert a very long one (ValueError, not ours).
+_HUNK_HEADER = re.compile(r"^@@ -(\d{1,18})(?:,(\d{1,18}))? \+(\d{1,18})(?:,(\d{1,18}))? @@")
 _FENCE = "```"
 _JSON_FENCE = "```json"
 _DEV_NULL = "/dev/null"
@@ -172,7 +174,7 @@ def _unquote_c(text: str) -> str:
         following = text[index + 1 : index + 2]
         octal = text[index + 1 : index + 4]
         if char != "\\":
-            out += char.encode("utf-8")
+            out += char.encode("utf-8", errors="replace")
             index += 1
         elif following and following in _C_ESCAPE_LETTERS:
             out.append(_C_ESCAPE_BYTES[_C_ESCAPE_LETTERS.index(following)])
@@ -250,16 +252,25 @@ def _git_line_name(line: str) -> str:
 
 
 def _binary_notice_name(line: str) -> str:
-    """The file a `Binary files a/x and b/x differ` line names. Empty when it cannot be told."""
+    """The file a `Binary files X and Y differ` line names. Empty when it cannot be told.
+
+    git writes `a/X and b/Y`. Plain `diff -u` writes the two paths bare.
+    Either side can be /dev/null. The new side names the file, unless the
+    file was deleted.
+    """
     if not (line.startswith("Binary files ") and line.endswith(" differ")):
         return ""
-    body = line[len("Binary files ") : -len(" differ")]
-    added, deleted = f"{_DEV_NULL} and b/", f" and {_DEV_NULL}"
-    if body.startswith(added):
-        return body[len(added) :]
-    if body.startswith("a/") and body.endswith(deleted):
-        return body[2 : -len(deleted)]
-    return _same_on_both_sides(body, " and ")
+    body, joiner = line[len("Binary files ") : -len(" differ")], " and "
+    same = _same_on_both_sides(body, joiner)
+    half = body[: (len(body) - len(joiner)) // 2]
+    if same or (half and body == f"{half}{joiner}{half}"):
+        return same or half  # -- one name on both sides: safe even if the name holds " and "
+    if body.count(joiner) != 1:
+        return ""  # -- a name holds " and ": no way to tell where one path ends
+    old, new = body.split(joiner)
+    git_style = (old.startswith("a/") or old == _DEV_NULL) and (new.startswith("b/") or new == _DEV_NULL)
+    name = old if new == _DEV_NULL else new
+    return name[2:] if git_style else name
 
 
 class _DiffReader:
@@ -270,6 +281,7 @@ class _DiffReader:
         self.current: DiffFile | None = None
         self.git_name = ""  # -- from the last `diff --git` line, for a file with no ---/+++ pair
         self.after_hunk = False  # -- a hunk of the current file has been read to its end
+        self.last_named: DiffFile | None = None  # -- the file this `diff --git` block has named so far
         self.old_no = 0
         self.new_no = 0
         self.old_left = 0  # -- old-side lines this hunk still owes
@@ -280,7 +292,8 @@ class _DiffReader:
         return self.old_left > 0 or self.new_left > 0
 
     def _file(self, path: str) -> DiffFile:
-        return self.parsed.files.setdefault(path, DiffFile(path=path))
+        self.last_named = self.parsed.files.setdefault(path, DiffFile(path=path))
+        return self.last_named
 
     def hunk_line(self, line: str, number: int) -> None:
         """One line of a hunk body. The counts from the header say when it ends."""
@@ -326,8 +339,10 @@ class _DiffReader:
     def _binary_notice(self, line: str) -> None:
         """A changed binary file: in the diff, with no lines to show — req 002."""
         name = self.git_name or _binary_notice_name(line)
-        if name:
-            self._file(name).binary = True
+        # -- with no name of its own, the notice is about the file a rename or copy line just named
+        target = self._file(name) if name else self.last_named
+        if target is not None:
+            target.binary = True
 
     def _after_a_full_hunk(self, line: str, number: int) -> None:
         """A +, - or context line after a hunk has all the lines its header promised."""
@@ -342,6 +357,7 @@ class _DiffReader:
         """A line between hunks: a file header, a hunk header, or something to skip."""
         if line.startswith("diff --git "):
             self.current = None
+            self.last_named = None
             self.after_hunk = False
             self.git_name = _git_line_name(line)
         elif line.startswith("--- ") and next_line.startswith("+++ "):
@@ -467,11 +483,12 @@ def _quote_forms(quote: str) -> list[str]:
 def _resolve_file(name: str, diff: ParsedDiff) -> str:
     """The diff's own name for a file a reviewer named — tolerates ./ and a copied a/ or b/.
 
-    The name exactly as given wins. Tidying it up first could land on a different file.
+    The name exactly as given wins. Nothing is trimmed: a padded name is a
+    different name, and matching it to a real file would check the wrong one.
     """
     if name in diff.files:
         return name
-    path = name.strip()
+    path = name
     while path.startswith("./"):
         path = path[2:]
     if path not in diff.files and path[:2] in ("a/", "b/") and path[2:] in diff.files:
@@ -544,4 +561,4 @@ def check_findings(findings: list[Finding], diff: ParsedDiff) -> CheckResult:
     return result
 
 
-# -- sig: mgh-6201.cd.bd955f.d511.fd2d70
+# -- sig: mgh-6201.cd.bd955f.d511.a629ef

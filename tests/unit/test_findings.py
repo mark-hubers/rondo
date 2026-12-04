@@ -622,4 +622,70 @@ def test_a_quoted_header_path_with_a_timestamp_is_decoded() -> None:
     assert list(parse_diff(diff).files) == ["tab\tname.py"]
 
 
-# -- sig: mgh-6201.cd.bd955f.b82b.73745d
+# -- ──────────────────────────────────────────────────────────────
+# --  Review round 2 of the built checker, 2026-12-03. The first four failed
+# --  before their fix. The last two lock in a choice a reviewer questioned.
+# -- ──────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("name", [" a.py", "a.py ", "\ta.py"])
+def test_a_padded_file_name_is_not_quietly_matched_to_another_file(name: str) -> None:
+    """Req011: only `./` and a copied a/ or b/ are forgiven. A padded name is a different name."""
+    assert _status(_f(name, 1, "new_value = 2"), _one_file("-old_value = 1\n+new_value = 2\n")) == "outside_diff"
+
+
+@pytest.mark.parametrize(
+    ("notice", "name"),
+    [
+        ("Binary files old.bin and new.bin differ", "new.bin"),  # -- what plain `diff -u` prints
+        ("Binary files foo.bin and foo.bin differ", "foo.bin"),
+        ("Binary files /dev/null and new.bin differ", "new.bin"),
+        ("Binary files old.bin and /dev/null differ", "old.bin"),
+    ],
+)
+def test_a_plain_binary_notice_is_a_file_of_the_diff(notice: str, name: str) -> None:
+    """Req002: `diff -u` writes no a/ or b/. The file still changed."""
+    parsed = parse_diff(notice + "\n")
+    assert list(parsed.files) == [name]
+    assert parsed.files[name].binary is True
+    assert _status(_f(name, 1, "some text here"), notice + "\n") == "not_shown"
+
+
+def test_a_renamed_binary_file_is_marked_binary() -> None:
+    """Req002: the rename names the file, the notice says it is binary."""
+    diff = "diff --git a/old.bin b/new.bin\nsimilarity index 90%\nrename from old.bin\nrename to new.bin\n"
+    diff += "Binary files a/old.bin and b/new.bin differ\n"
+    parsed = parse_diff(diff)
+    assert list(parsed.files) == ["new.bin"]
+    assert parsed.files["new.bin"].binary is True
+
+
+def test_a_hunk_number_too_long_to_be_a_number_is_a_parse_error() -> None:
+    """Req003: Python refuses to turn 4,301 digits into an int. That must not leak as ValueError."""
+    with pytest.raises(DiffParseError):
+        parse_diff(_one_file("-old_value = 1\n+new_value = 2\n", header="@@ -" + "1" * 4301 + " +1 @@"))
+
+
+def test_a_quoted_path_that_is_not_valid_text_does_not_raise() -> None:
+    """Req003: a lone surrogate in a quoted path is replaced, not raised as UnicodeEncodeError."""
+    diff = '--- "a/bad\ud800.py"\n+++ "b/bad\ud800.py"\n@@ -1 +1 @@\n-old_value = 1\n+new_value = 2\n'
+    assert len(parse_diff(diff).files) == 1
+
+
+def test_a_series_of_mailed_patches_is_read_patch_by_patch() -> None:
+    """Req002, a choice: the `-- ` line ends ONE patch. The next mail's patch is still read.
+
+    A reviewer asked for everything after the signature to be ignored. A
+    `git format-patch` series puts the next patch right there.
+    """
+    series = _one_file("-old_value = 1\n+new_value = 2\n") + "-- \n2.39.0\n\nFrom abc Mon Sep 17 00:00:00 2001\n"
+    series += "Subject: [PATCH 2/2] next\n---\n" + _one_file("-old_value = 1\n+other_value = 3\n", name="b.py")
+    assert list(parse_diff(series).files) == ["a.py", "b.py"]
+
+
+def test_the_json_tag_is_matched_without_regard_to_case() -> None:
+    """Req004, a choice: a block tagged JSON is a json block. The last one is the answer."""
+    assert len(parse_findings("```JSON\n" + json.dumps({"findings": [_REAL]}) + "\n```\n").findings) == 1
+
+
+# -- sig: mgh-6201.cd.bd955f.b82b.c5007c

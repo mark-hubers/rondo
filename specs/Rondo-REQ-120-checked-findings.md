@@ -8,7 +8,7 @@ there is set aside, in the open, and counted.*
 **Category:** REQ
 **Created:** 2026-12-03 | **Status:** Part A reqs 001-015 BUILT on branch `feature/verified-findings`, not merged. Part B reqs 020-028 PROPOSED, not built, open questions in section 5
 **Classification:** open
-**Version:** 0.2
+**Version:** 0.3
 **Owner:** Mark G. Hubers
 **Depends on:** REQ-109 (provider adapters), REQ-118 (cross-vendor jury), REQ-112 (error envelope), STD-114 (sanitize)
 **Author:** Mark Hubers — HubersTech
@@ -42,15 +42,15 @@ verdicts out. Tests: `tests/unit/test_findings.py`.
 
 | # | Requirement | Priority | Verification |
 |---|-------------|----------|--------------|
-| 001 | `parse_diff(diff_text)` reads a unified diff and returns, per file, the lines of the NEW side (each added line and each context line, with its new-side line number) and each removed line with its old-side line number. A file is named by its `+++` header. A deleted file (`+++ /dev/null`) is named by its `---` header. A rename with no content change has neither header and is named by its `rename to` line. A `diff --git` line is not required: a plain `---` / `+++` pair starts a file. A header path in double quotes is git's C-style quoting and is decoded (letter escapes, and octal bytes read as UTF-8); a leading `a/` or `b/` is removed. | MUST | Parser tests |
-| 002 | Text before the first file is ignored. `\ No newline at end of file` lines are not content. A changed binary file (`Binary files ... differ`, or `GIT binary patch`) IS a file of the diff: it is listed, marked binary, and has no lines. | MUST | Parser edge tests |
-| 003 | A diff that cannot be parsed raises `DiffParseError`: a hunk before any file, a hunk header that does not start with `@@ -a,b +c,d @@` (the `,b` and `,d` are optional and mean 1; text after the second `@@` is allowed and ignored, git puts the enclosing function there), a hunk with more lines than its header says, or text that ends in the middle of a hunk (a cut-off diff). It is never treated as an empty diff. Empty text is a diff with no files and is not an error. | MUST | Malformed-diff tests |
+| 001 | `parse_diff(diff_text)` reads a unified diff and returns, per file, the lines of the NEW side (each added line and each context line, with its new-side line number) and each removed line with its old-side line number. A file is named by its `+++` header. A deleted file (`+++ /dev/null`) is named by its `---` header. A rename or copy with no content change has neither header and is named by its `rename to` / `copy to` line, taken as a real path (no `a/` or `b/` is removed from it). A file whose only change is its mode (`old mode` / `new mode`) is named by its `diff --git` line. That line is used only when both sides name the same file, because a path can itself contain ` b/`. A `diff --git` line is not required: a plain `---` / `+++` pair starts a file. A header path in double quotes is git's C-style quoting and is decoded (letter escapes, and octal bytes read as UTF-8), with or without a tab and timestamp after it; a leading `a/` or `b/` is removed from a `---` / `+++` path. File names are never trimmed: a name can start with a space. | MUST | Parser tests |
+| 002 | Text before the first file is ignored. `\ No newline at end of file` lines are not content. A changed binary file (`Binary files ... differ`, or `GIT binary patch`) IS a file of the diff: it is listed, marked binary, and has no lines. So is a file with a mode-only change. The `-- ` signature line that ends a `git format-patch` mail ends the patch and is not content. | MUST | Parser edge tests |
+| 003 | A diff that cannot be parsed raises `DiffParseError`: a hunk before any file, a hunk header that does not start with `@@ -a,b +c,d @@` (the `,b` and `,d` are optional and mean 1; text after the second `@@` is allowed and ignored, git puts the enclosing function there), a hunk with more lines than its header says (including `+`, `-` or context lines that follow a hunk that is already full), a new file's `---` / `+++` / `@@` header inside a hunk that still owes lines, or text that ends in the middle of a hunk (a cut-off diff). The text's final newline ends the last line; it is not one more blank context line. It is never treated as an empty diff. Empty text is a diff with no files and is not an error. | MUST | Malformed-diff tests |
 
 ### Reading the reviewer's answer
 
 | # | Requirement | Priority | Verification |
 |---|-------------|----------|--------------|
-| 004 | A `Finding` has `file`, `line` (integer), `quote` (the exact text of one line), `severity`, `claim`. `parse_findings(answer_text)` reads them from the LAST fenced block tagged `json` in the answer, and from no other block. | MUST | Parse tests |
+| 004 | A `Finding` has `file`, `line` (integer), `quote` (the exact text of one line), `severity`, `claim`. `parse_findings(answer_text)` reads them from the LAST fenced block tagged `json` in the answer, and from no other block. A fence is a line of its own: the opener is a line that is exactly three backticks and `json` (so `jsonl` is a different tag), the closer is the next line that is exactly three backticks. Backticks inside a JSON string are text. | MUST | Parse tests |
 | 005 | If that last block is not closed, is not JSON, or is not an object with a `findings` list, the result is `parsed = False`. There is NO falling back to an earlier block. `parsed = False` is not the same as an empty `findings` list: "the reviewer found nothing" and "Rondo could not read the reviewer" are different facts and stay different. | MUST | `test_no_block_is_not_zero_findings`, `test_a_broken_final_block_does_not_fall_back_to_an_earlier_one` |
 | 006 | A finding entry that is missing `file`, `line` or `quote`, or whose `line` is not an integer (`true` and `false` are not integers here), or that is not an object at all, is kept and marked `malformed`. It does not stop the other entries from being read. A missing `severity` or `claim` is an empty string, not a fault: the quote is what gets checked. | MUST | Malformed-entry tests |
 
@@ -62,7 +62,7 @@ verdicts out. Tests: `tests/unit/test_findings.py`.
 | 008 | A quote MATCHES a line when the two are equal after leading and trailing whitespace is removed from both. Case and inner spacing must match. The quote is the WHOLE line, not a piece of it. If the quote starts with `+` or `-`, a second, weaker form (that one character removed) is tried, because reviewers copy the marker from the diff. The weaker form is used ONLY when the exact form matches nothing anywhere in the diff, new side or removed: a real line can start with `-`. | MUST | Match-rule tests, `test_a_real_leading_minus_is_not_stripped_into_a_false_verified` |
 | 009 | `verified`: the quote matches the named file's new side at the cited line number. `wrong_line`: it matches the named file's new side, at other line numbers; the result carries them. `wrong_file`: the cited line IS shown by the diff, says something else, and the quote matches the new side of other files only; the result carries their names. | MUST | Tests |
 | 010 | `removed_line`: the quote matches a line the change REMOVED from the named file, and nothing on that file's new side. A finding about deleted code can be real, so this is its own status. | MUST | Test |
-| 011 | `outside_diff`: the named file is not in the diff. A change can break a caller in a file it never touched, so this is UNCHECKED, not false. If the same text happens to be in a changed file, those file names are passed along as a hint and the status stays `outside_diff`: shared text does not prove a wrong file name. The file name is matched as the diff names it; a leading `./`, or an `a/` or `b/` copied from a header, is tolerated. | MUST | Tests |
+| 011 | `outside_diff`: the named file is not in the diff. A change can break a caller in a file it never touched, so this is UNCHECKED, not false. If the same text happens to be in a changed file, those file names are passed along as a hint and the status stays `outside_diff`: shared text does not prove a wrong file name. The file name is matched exactly as given first; only if that is not a file of the diff is a leading `./`, or an `a/` or `b/` copied from a header, is tolerated. | MUST | Tests |
 | 012 | `no_quote`: after edge whitespace is removed, the quote has fewer than 4 non-space characters. A lone `}` is on a hundred lines and proves nothing. This is decided BEFORE `verified`: such a quote is never verified, even on its own line. `not_in_diff`: the cited line is shown by the diff, says something else, and the quote matches nothing the order in 2.1 looks at. | MUST | Tests |
 | 015 | `not_shown`: the named file is in the diff, but the cited line is not in any hunk (or the file is binary, or a pure rename), and the quote matches nothing in the named file. The diff does not show that line, so this is UNCHECKED, not false. If other files' new side holds the quote, their names are passed along as a hint. | MUST | `test_a_line_the_diff_does_not_show_is_unchecked_not_false`, binary and rename tests |
 | 013 | The result keeps EVERY finding, in order, each with its status, and a count for every status in the list (zero included). Nothing is deleted. A caller that wants only the checked ones reads the `verified` group. | MUST | `test_nothing_is_silently_dropped` |
@@ -128,10 +128,18 @@ Which statuses mean what to a reader:
   that still returns text.
 - The line numbering was checked against real files, not only hand-made
   diffs: five real commits of this repo (5ec6188, fdde61e, f178710, 7707e3a,
-  fefde5c), 3,990 numbered lines, 0 mismatches; and 2,079 true quotes of
-  added lines all came back `verified` (2026-12-03). That is one repo and one
-  diff producer (`git`). Paths with C-style quoting are covered by hand-made
-  tests only.
+  fefde5c), 3,990 numbered lines, 0 mismatches. After the parser was made
+  stricter it was run again on the last 150 commits: 0 diffs refused, 774
+  files, 109,786 numbered lines, 0 mismatches, and 45,190 true quotes of added
+  lines all `verified` (2026-12-03). That is one repo and one diff producer
+  (`git`). Quoted paths, binary files, mode-only changes, pure renames and
+  plain `diff -u` output are covered by hand-made tests only.
+- A renamed file is known by its NEW name. A finding that names the old path
+  is `outside_diff`: unchecked.
+- Combined diffs (a merge, `@@@` headers) are refused with `DiffParseError`.
+- Inside a hunk, a removed line `-- x` followed by an added line `++ y` and
+  then a new hunk looks exactly like the next file's header. The parser
+  refuses that diff rather than guess. Refusing is the safe side.
 
 ## 5. Open questions for Mark (Part B waits on these)
 
@@ -151,4 +159,5 @@ Which statuses mean what to a reader:
 | Version | Date | Change |
 |---------|------|--------|
 | 0.1 | 2026-12-03 | First draft. Part A to be built. Part B proposed |
+| 0.3 | 2026-12-03 | After the same two models reviewed the BUILT checker and ran it. Parser: the final newline is not a blank line; lines after a full hunk raise; a file header inside an unfinished hunk raises; mode-only changes and pure copies are files of the diff; `rename to` keeps a leading `b/` directory; a path containing ` b/` is not cut; quoted paths with a timestamp decode; names are not trimmed. Answer reading: fences are whole lines, `jsonl` is not `json`, backticks inside a string do not end the block. 16 new tests, each failed first |
 | 0.2 | 2026-12-03 | After review by two other vendors' models (gpt-6.1-sol, grok-4.7), who both ran the first build. One stated order of checks (2.1) replaces status definitions that overlapped or left gaps. New status `not_shown` (req 015). The weaker quote form no longer turns a quote of removed text into `verified`. No fallback to an earlier json block. Untouched files stay `outside_diff` even when their text exists elsewhere. Binary files, quoted paths, pure renames. Corrected a false claim that `rondo_jury` has an `author` argument. Part A built |

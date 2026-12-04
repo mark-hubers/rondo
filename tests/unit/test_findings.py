@@ -514,4 +514,112 @@ def test_a_plain_diff_without_a_diff_git_line_is_read() -> None:
     assert list(parse_diff(diff).files) == ["foo.py"]
 
 
-# -- sig: mgh-6201.cd.bd955f.b82b.d61ea8
+# -- ──────────────────────────────────────────────────────────────
+# --  Found by the two-model review of the built checker, 2026-12-03
+# --  (gpt-6.1-sol and grok-4.7 both ran it). Each test failed before its fix.
+# -- ──────────────────────────────────────────────────────────────
+
+_REAL: dict[str, object] = {"file": "a.py", "line": 1, "quote": "new_value = 2", "severity": "HIGH", "claim": "c"}
+
+
+def test_a_jsonl_block_is_not_a_json_block() -> None:
+    """Req004: the tag is exactly `json`. A later `jsonl` block does not replace the findings."""
+    parsed = parse_findings(_answer([_REAL]) + '\n```jsonl\n{"findings": []}\n```\n')
+    assert parsed.parsed is True
+    assert len(parsed.findings) == 1
+
+
+@pytest.mark.parametrize("text", ['_FENCE = "```"', "see the ```json block", "```python"])
+def test_backticks_inside_a_quote_or_claim_do_not_end_the_block(text: str) -> None:
+    """Req004: a fence is a line of its own. Backticks inside a JSON string are just text."""
+    parsed = parse_findings(_answer([{**_REAL, "quote": text, "claim": text}]))
+    assert parsed.parsed is True
+    assert parsed.findings[0].quote == text
+
+
+def test_a_file_name_with_a_leading_space_is_its_own_file() -> None:
+    """Req011: the name is looked up as given first. Trimming must not pick a different file."""
+    diff = _one_file("-old_value = 1\n+normal_value = 2\n", name="app.py") + _one_file(
+        "-old_value = 1\n+spaced_value = 3\n", name=" app.py"
+    )
+    assert list(parse_diff(diff).files) == ["app.py", " app.py"]
+    assert _status(_f(" app.py", 1, "spaced_value = 3"), diff) == "verified"
+    assert _status(_f(" app.py", 1, "normal_value = 2"), diff) == "wrong_file"
+
+
+def test_a_rename_target_keeps_a_leading_b_directory() -> None:
+    """Req001: `rename to` is a real path. A directory named `b` is not a diff prefix."""
+    diff = "diff --git a/old.py b/b/new.py\nsimilarity index 100%\nrename from old.py\nrename to b/new.py\n"
+    diff += _one_file("-old_value = 1\n+new_value = 2\n", name="new.py")
+    assert list(parse_diff(diff).files) == ["b/new.py", "new.py"]
+    assert _status(_f("b/new.py", 1, "new_value = 2"), diff) == "not_shown"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "-old_value = 1\n+new_value = 2\n",  # -- owes one context line; the final newline is not a line
+        " real_line = 1\n",
+    ],
+)
+def test_a_cut_off_hunk_that_ends_with_a_newline_raises(body: str) -> None:
+    """Req003: the text's last newline ends the last line. It is not a blank context line."""
+    with pytest.raises(DiffParseError):
+        parse_diff(_one_file(body, header="@@ -1,2 +1,2 @@"))
+
+
+def test_a_real_blank_context_line_at_the_end_is_still_read() -> None:
+    """Req001: a trimmed blank context line as the last line of a diff is content."""
+    parsed = parse_diff(_one_file("-old_value = 1\n+new_value = 2\n\n", header="@@ -1,2 +1,2 @@"))
+    assert parsed.files["a.py"].new_lines == {1: "new_value = 2", 2: ""}
+
+
+@pytest.mark.parametrize("extra", ["+lost_value = 3\n", "-lost_value = 3\n", " lost_value = 3\n"])
+def test_content_after_a_hunk_is_full_raises(extra: str) -> None:
+    """Req003: a hunk with more lines than its header says is not silently shortened."""
+    with pytest.raises(DiffParseError):
+        parse_diff(_one_file("-old_value = 1\n+new_value = 2\n" + extra))
+
+
+def test_a_mail_signature_after_the_last_hunk_is_not_content() -> None:
+    """Req002: `git format-patch` ends a patch with a `-- ` line and a version."""
+    parsed = parse_diff(_one_file("-old_value = 1\n+new_value = 2\n") + "-- \n2.39.0\n\n")
+    assert parsed.files["a.py"].new_lines == {1: "new_value = 2"}
+
+
+def test_a_short_hunk_does_not_swallow_the_next_files_headers() -> None:
+    """Req003: plain diff, no `diff --git`. The first hunk is cut short and the next file follows."""
+    diff = "--- a/a.py\n+++ b/a.py\n@@ -1,2 +1,2 @@\n same = 1\n"
+    diff += "--- a/b.py\n+++ b/b.py\n@@ -1 +1 @@\n-old_value = 1\n+new_value = 2\n"
+    with pytest.raises(DiffParseError):
+        parse_diff(diff)
+
+
+def test_a_mode_only_change_is_in_the_diff() -> None:
+    """Req002: the file changed and the diff shows no lines of it. That is not `outside_diff`."""
+    diff = "diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\n"
+    assert list(parse_diff(diff).files) == ["run.sh"]
+    assert _status(_f("run.sh", 1, "#!/bin/sh"), diff) == "not_shown"
+
+
+def test_a_copy_with_no_content_change_is_in_the_diff() -> None:
+    """Req001: `copy to`, like `rename to`, names a file that has no ---/+++ pair."""
+    diff = "diff --git a/old.py b/new.py\nsimilarity index 100%\ncopy from old.py\ncopy to new.py\n"
+    assert list(parse_diff(diff).files) == ["new.py"]
+
+
+def test_a_binary_file_in_a_directory_named_b_keeps_its_whole_name() -> None:
+    """Req002: ` b/` can be inside the path. The name is not cut at it."""
+    diff = "diff --git a/dir b/file.bin b/dir b/file.bin\nindex 1..2 100644\n"
+    diff += "Binary files a/dir b/file.bin and b/dir b/file.bin differ\n"
+    assert list(parse_diff(diff).files) == ["dir b/file.bin"]
+
+
+def test_a_quoted_header_path_with_a_timestamp_is_decoded() -> None:
+    """Req001: plain `diff -u` puts a tab and a time after the name, quoted or not."""
+    diff = '--- "a/tab\\tname.py"\t2026-12-03 12:00:00\n+++ "b/tab\\tname.py"\t2026-12-03 12:00:01\n'
+    diff += "@@ -1 +1 @@\n-old_value = 1\n+new_value = 2\n"
+    assert list(parse_diff(diff).files) == ["tab\tname.py"]
+
+
+# -- sig: mgh-6201.cd.bd955f.b82b.73745d

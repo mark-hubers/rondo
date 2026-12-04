@@ -78,6 +78,11 @@ _HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 _FENCE = "```"
 _JSON_FENCE = "```json"
 _DEV_NULL = "/dev/null"
+_SIDES = ("a/", "b/")
+# -- header lines that say a file changed without showing any of its lines
+_MODE_LINES = ("old mode ", "new mode ", "new file mode ", "deleted file mode ")
+_MOVED_TO = ("rename to ", "copy to ")
+_HUNK_MARKS = ("+", "-", " ")
 _OCTAL = "01234567"
 # -- The escapes git uses inside a quoted path: the letter after the backslash,
 # -- and the byte it stands for, position by position. Fixed by git, not config.
@@ -181,30 +186,80 @@ def _unquote_c(text: str) -> str:
     return out.decode("utf-8", errors="replace")
 
 
-def _clean_path(raw: str) -> str:
-    """A path as a diff header writes it → the file's real name, without a/ or b/."""
-    path = raw.strip()
-    if len(path) >= 2 and path.startswith('"') and path.endswith('"'):
-        path = _unquote_c(path[1:-1])
+def _quoted_end(text: str) -> int:
+    """Where the C-quoted path that starts at text[0] closes. -1 when it never does."""
+    index = 1
+    while index < len(text):
+        if text[index] == "\\":
+            index += 2
+        elif text[index] == '"':
+            return index
+        else:
+            index += 1
+    return -1
+
+
+def _decode_path(raw: str) -> str:
+    """A path as git writes it → its real text. Whatever follows a closing quote is dropped.
+
+    Nothing is trimmed: a file name may start or end with a space.
+    """
+    end = _quoted_end(raw) if raw.startswith('"') else -1
+    return _unquote_c(raw[1:end]) if end > 0 else raw
+
+
+def _without_side(path: str) -> str:
+    """Drop the a/ or b/ a ---/+++ header puts in front of a path."""
     if path == _DEV_NULL:
         return _DEV_NULL
-    return path[2:] if path[:2] in ("a/", "b/") else path
+    return path[2:] if path[:2] in _SIDES else path
 
 
 def _header_path(line: str) -> str:
     """The path from a `--- a/x` or `+++ b/x` line. A tab starts an optional timestamp."""
     rest = line[4:]
-    return _clean_path(rest if rest.startswith('"') else rest.split("\t", 1)[0])
+    return _without_side(_decode_path(rest if rest.startswith('"') else rest.split("\t", 1)[0]))
 
 
-def _git_line_new_name(line: str) -> str:
-    """The new-side name from `diff --git a/x b/y`. Empty when it cannot be told."""
-    rest = line[len("diff --git ") :].strip()
-    if rest.endswith('"'):
-        start = rest.rfind(' "')
-        return _clean_path(rest[start + 1 :]) if start >= 0 else ""
-    _, found, new_side = rest.rpartition(" b/")
-    return new_side if found else ""
+def _same_on_both_sides(text: str, joiner: str) -> str:
+    """P when text is exactly `a/P<joiner>b/P`, else empty.
+
+    Cutting at the first ` b/` is wrong for a path like `dir b/file`. When
+    both sides name the same file, the two halves have the same length, and
+    that is the only split that needs no guessing.
+    """
+    size = len(text) - len(joiner) - 4
+    if size <= 0 or size % 2:
+        return ""
+    name = text[2 : 2 + size // 2]
+    return name if text == f"a/{name}{joiner}b/{name}" else ""
+
+
+def _git_line_name(line: str) -> str:
+    """The file a `diff --git a/x b/x` line names. Empty for a rename or copy.
+
+    A rename or copy says its names on its own `rename to` / `copy to` line.
+    """
+    rest = line[len("diff --git ") :]
+    if not rest.startswith('"'):
+        return _same_on_both_sides(rest, " ")
+    end = _quoted_end(rest)
+    old = _without_side(_decode_path(rest))
+    new = _without_side(_decode_path(rest[end + 2 :])) if end > 0 else ""
+    return new if old == new else ""
+
+
+def _binary_notice_name(line: str) -> str:
+    """The file a `Binary files a/x and b/x differ` line names. Empty when it cannot be told."""
+    if not (line.startswith("Binary files ") and line.endswith(" differ")):
+        return ""
+    body = line[len("Binary files ") : -len(" differ")]
+    added, deleted = f"{_DEV_NULL} and b/", f" and {_DEV_NULL}"
+    if body.startswith(added):
+        return body[len(added) :]
+    if body.startswith("a/") and body.endswith(deleted):
+        return body[2 : -len(deleted)]
+    return _same_on_both_sides(body, " and ")
 
 
 class _DiffReader:
@@ -214,6 +269,7 @@ class _DiffReader:
         self.parsed = ParsedDiff()
         self.current: DiffFile | None = None
         self.git_name = ""  # -- from the last `diff --git` line, for a file with no ---/+++ pair
+        self.after_hunk = False  # -- a hunk of the current file has been read to its end
         self.old_no = 0
         self.new_no = 0
         self.old_left = 0  # -- old-side lines this hunk still owes
@@ -265,32 +321,48 @@ class _DiffReader:
         self.old_left = int(match.group(2)) if match.group(2) is not None else 1
         self.new_no = int(match.group(3))
         self.new_left = int(match.group(4)) if match.group(4) is not None else 1
+        self.after_hunk = True
 
     def _binary_notice(self, line: str) -> None:
         """A changed binary file: in the diff, with no lines to show — req 002."""
-        name = self.git_name
-        if not name and line.startswith("Binary files ") and line.endswith(" differ"):
-            name = _clean_path(line[len("Binary files ") : -len(" differ")].rpartition(" and ")[2])
-        if name and name != _DEV_NULL:
+        name = self.git_name or _binary_notice_name(line)
+        if name:
             self._file(name).binary = True
+
+    def _after_a_full_hunk(self, line: str, number: int) -> None:
+        """A +, - or context line after a hunk has all the lines its header promised."""
+        if line.rstrip() == "--":
+            # -- the signature line that ends a `git format-patch` mail: the patch is over
+            self.current = None
+            self.after_hunk = False
+            return
+        raise DiffParseError(f"line {number}: hunk has more lines than its header says: {line[:60]!r}")
 
     def outside_hunk(self, line: str, next_line: str, number: int) -> None:
         """A line between hunks: a file header, a hunk header, or something to skip."""
         if line.startswith("diff --git "):
             self.current = None
-            self.git_name = _git_line_new_name(line)
+            self.after_hunk = False
+            self.git_name = _git_line_name(line)
         elif line.startswith("--- ") and next_line.startswith("+++ "):
             old_path, new_path = _header_path(line), _header_path(next_line)
             # -- a deleted file is known by its old name; everything else by its new one
             self.current = self._file(old_path if new_path == _DEV_NULL else new_path)
-        elif line.startswith("rename to "):
-            self.current = self._file(_clean_path(line[len("rename to ") :]))  # -- a rename with no hunks
+            self.after_hunk = False
+        elif line.startswith(_MOVED_TO):
+            # -- a rename or copy, perhaps with no hunks. This is a real path: no a/ or b/ to drop
+            self._file(_decode_path(line.split(" to ", 1)[1]))
+        elif line.startswith(_MODE_LINES):
+            if self.git_name:
+                self._file(self.git_name)  # -- changed, even if no line of it is shown
         elif line.startswith("Binary files ") or line == "GIT binary patch":
             self._binary_notice(line)
         elif line.startswith("@@"):
             self.start_hunk(line, number)
-        # -- anything else (index, mode, similarity, text before the first
-        # -- file) carries no line content: skipped (req 002)
+        elif self.after_hunk and line.startswith(_HUNK_MARKS):
+            self._after_a_full_hunk(line, number)
+        # -- anything else (index, similarity, text before the first file)
+        # -- carries no line content: skipped (req 002)
 
 
 def parse_diff(diff_text: str) -> ParsedDiff:
@@ -301,14 +373,20 @@ def parse_diff(diff_text: str) -> ParsedDiff:
     never returns an empty result for text it could not read.
     """
     reader = _DiffReader()
-    lines = diff_text.split("\n")
-    for index, raw in enumerate(lines):
-        line = raw.rstrip("\r")
-        if reader.in_hunk():
-            reader.hunk_line(line, index + 1)
-        else:
-            next_line = lines[index + 1] if index + 1 < len(lines) else ""
+    lines = [raw.rstrip("\r") for raw in diff_text.split("\n")]
+    if lines[-1] == "":
+        lines.pop()  # -- the text's final newline ends the last line. It is not one more blank line
+    lines += ["", ""]  # -- so the two lines after any line can always be looked at
+    for index in range(len(lines) - 2):
+        line, next_line, third = lines[index], lines[index + 1], lines[index + 2]
+        if not reader.in_hunk():
             reader.outside_hunk(line, next_line, index + 1)
+        elif line.startswith("--- ") and next_line.startswith("+++ ") and third.startswith("@@ -"):
+            # -- the next file's header, while this hunk still owes lines. Read
+            # -- as body, those two lines would be counted as this file's text.
+            raise DiffParseError(f"line {index + 1}: a new file starts in the middle of a hunk (cut off?)")
+        else:
+            reader.hunk_line(line, index + 1)
     if reader.in_hunk():
         raise DiffParseError("the diff ends in the middle of a hunk (cut off?)")
     return reader.parsed
@@ -347,14 +425,18 @@ def parse_findings(answer_text: str) -> ParsedFindings:
     was read. There is no falling back to an earlier block: that turned a
     broken review into "the reviewer found nothing".
     """
-    text = answer_text or ""
-    opener = text.rfind(_JSON_FENCE)
-    body_start = text.find("\n", opener) if opener >= 0 else -1
-    closer = text.find(_FENCE, body_start) if body_start >= 0 else -1
+    # -- A fence is a line of its own. Backticks inside a JSON string (a quote
+    # -- of code that holds a fence) are text, and ```jsonl is not ```json.
+    lines = [line.strip() for line in (answer_text or "").split("\n")]
+    openers = [index for index, line in enumerate(lines) if line.lower() == _JSON_FENCE]
+    if not openers:
+        return ParsedFindings(parsed=False)
+    start = openers[-1] + 1
+    closer = next((index for index in range(start, len(lines)) if lines[index] == _FENCE), -1)
     if closer < 0:
         return ParsedFindings(parsed=False)
     try:
-        data = json.loads(text[body_start:closer])
+        data = json.loads("\n".join(lines[start:closer]))
     except ValueError:
         return ParsedFindings(parsed=False)
     if isinstance(data, dict) and isinstance(data.get("findings"), list):
@@ -383,7 +465,12 @@ def _quote_forms(quote: str) -> list[str]:
 
 
 def _resolve_file(name: str, diff: ParsedDiff) -> str:
-    """The diff's own name for a file a reviewer named — tolerates ./ and a copied a/ or b/."""
+    """The diff's own name for a file a reviewer named — tolerates ./ and a copied a/ or b/.
+
+    The name exactly as given wins. Tidying it up first could land on a different file.
+    """
+    if name in diff.files:
+        return name
     path = name.strip()
     while path.startswith("./"):
         path = path[2:]
@@ -457,4 +544,4 @@ def check_findings(findings: list[Finding], diff: ParsedDiff) -> CheckResult:
     return result
 
 
-# -- sig: mgh-6201.cd.bd955f.d511.2b884c
+# -- sig: mgh-6201.cd.bd955f.d511.fd2d70

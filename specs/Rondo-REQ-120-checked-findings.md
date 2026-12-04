@@ -8,7 +8,7 @@ there is set aside, in the open, and counted.*
 **Category:** REQ
 **Created:** 2026-12-03 | **Status:** Part A reqs 001-015 BUILT on branch `feature/verified-findings`, not merged. Part B reqs 020-028 PROPOSED, not built, open questions in section 5
 **Classification:** open
-**Version:** 0.4
+**Version:** 0.5
 **Owner:** Mark G. Hubers
 **Depends on:** REQ-109 (provider adapters), REQ-118 (cross-vendor jury), REQ-112 (error envelope), STD-114 (sanitize)
 **Author:** Mark Hubers — HubersTech
@@ -137,6 +137,17 @@ Which statuses mean what to a reader:
 - A renamed file is known by its NEW name. A finding that names the old path
   is `outside_diff`: unchecked.
 - Combined diffs (a merge, `@@@` headers) are refused with `DiffParseError`.
+- The mail signature is exactly `-- `, with its space. A patch pasted through
+  something that strips trailing spaces ends in a bare `--` and is refused.
+- Plain `diff -u` headers are ambiguous for two kinds of file name, and the
+  parser reads them the git way: a name that itself starts with a double quote
+  is taken as C-quoted, and a name that holds a tab is cut at the tab (that is
+  where `diff -u` puts its timestamp). Found in review round 3, measured with
+  real `diff -u` output, not fixed: the header does not carry enough to tell.
+- When one text holds two patches that both change the same file (a mailed
+  series), the lines are stored by number in one place, so the later patch's
+  text replaces the earlier one's at the same line number. A quote of the
+  earlier text can come back `not_in_diff`. Check a series one patch at a time.
 - Inside a hunk, a removed line `-- x` followed by an added line `++ y` and
   then a new hunk looks exactly like the next file's header. The parser
   refuses that diff rather than guess. Refusing is the safe side.
@@ -159,6 +170,7 @@ Which statuses mean what to a reader:
 | Version | Date | Change |
 |---------|------|--------|
 | 0.1 | 2026-12-03 | First draft. Part A to be built. Part B proposed |
+| 0.5 | 2026-12-03 | Review round 3: no HIGH from either model. One fix: the mail signature is exactly `-- `; a bare `--` after a full hunk raises. Three measured edge cases written into the limits and not fixed (file names starting with a quote or holding a tab in plain `diff -u`; two patches of one series changing the same file) |
 | 0.4 | 2026-12-03 | Review round 2 of the built checker. A padded file name is no longer matched to a real file. Plain `diff -u` binary notices, and a binary notice after a rename, are read. An over-long hunk number and a quoted path that is not valid text no longer leak a non-`DiffParseError`. Two reviewer points kept as they were, now stated: a mailed patch series is read patch by patch, and the `json` tag is matched in any case |
 | 0.3 | 2026-12-03 | After the same two models reviewed the BUILT checker and ran it. Parser: the final newline is not a blank line; lines after a full hunk raise; a file header inside an unfinished hunk raises; mode-only changes and pure copies are files of the diff; `rename to` keeps a leading `b/` directory; a path containing ` b/` is not cut; quoted paths with a timestamp decode; names are not trimmed. Answer reading: fences are whole lines, `jsonl` is not `json`, backticks inside a string do not end the block. 16 new tests, each failed first |
 | 0.2 | 2026-12-03 | After review by two other vendors' models (gpt-6.1-sol, grok-4.7), who both ran the first build. One stated order of checks (2.1) replaces status definitions that overlapped or left gaps. New status `not_shown` (req 015). The weaker quote form no longer turns a quote of removed text into `verified`. No fallback to an earlier json block. Untouched files stay `outside_diff` even when their text exists elsewhere. Binary files, quoted paths, pure renames. Corrected a false claim that `rondo_jury` has an `author` argument. Part A built |

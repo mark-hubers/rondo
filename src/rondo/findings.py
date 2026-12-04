@@ -346,8 +346,9 @@ class _DiffReader:
 
     def _after_a_full_hunk(self, line: str, number: int) -> None:
         """A +, - or context line after a hunk has all the lines its header promised."""
-        if line.rstrip() == "--":
-            # -- the signature line that ends a `git format-patch` mail: the patch is over
+        if line == "-- ":
+            # -- the signature line that ends a `git format-patch` mail: the patch is over.
+            # -- Exactly `-- ` with its space. A bare `--` is a surplus removed line.
             self.current = None
             self.after_hunk = False
             return
@@ -561,4 +562,4 @@ def check_findings(findings: list[Finding], diff: ParsedDiff) -> CheckResult:
     return result
 
 
-# -- sig: mgh-6201.cd.bd955f.d511.a629ef
+# -- sig: mgh-6201.cd.bd955f.d511.09a733

@@ -688,4 +688,14 @@ def test_the_json_tag_is_matched_without_regard_to_case() -> None:
     assert len(parse_findings("```JSON\n" + json.dumps({"findings": [_REAL]}) + "\n```\n").findings) == 1
 
 
-# -- sig: mgh-6201.cd.bd955f.b82b.c5007c
+def test_a_bare_double_dash_is_not_a_mail_signature() -> None:
+    """Req002 + 003, review round 3: the signature is `-- ` with its space.
+
+    A bare `--` after a full hunk is a surplus removed line. Taking it for a
+    signature let the `+` lines after it disappear without an error.
+    """
+    with pytest.raises(DiffParseError):
+        parse_diff(_one_file("-old_value = 1\n+new_value = 2\n") + "--\n+lost_value = 3\n")
+
+
+# -- sig: mgh-6201.cd.bd955f.b82b.3c687e
